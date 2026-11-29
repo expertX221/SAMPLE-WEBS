@@ -23,6 +23,7 @@ type BluetoothRequest = {
   requestDevice(options: { acceptAllDevices: boolean; optionalServices: Array<string | number> }): Promise<BluetoothDevice>;
 };
 type VendorServiceInfo = { uuid: string; characteristics: GattCharacteristic[] };
+type VendorPacket = { serviceUuid: string; characteristicUuid: string; time: string; hex: string };
 type Reading = { value: number; time: string };
 
 const vendorServiceUuids = [
@@ -73,6 +74,7 @@ export default function BluetoothTestPage() {
   const [vendorValues, setVendorValues] = useState<Record<string, string>>({});
   const [vendorListening, setVendorListening] = useState<Record<string, boolean>>({});
   const [vendorMessages, setVendorMessages] = useState<Record<string, string>>({});
+  const [vendorPackets, setVendorPackets] = useState<VendorPacket[]>([]);
   const [server, setServer] = useState<GattServer | null>(null);
 
   function disconnect() {
@@ -84,8 +86,47 @@ export default function BluetoothTestPage() {
     setVendorValues({});
     setVendorListening({});
     setVendorMessages({});
+    setVendorPackets([]);
     setStatus('Disconnected');
     setError('');
+  }
+
+  async function listenToVendorCharacteristic(service: VendorServiceInfo, characteristic: GattCharacteristic) {
+    const key = service.uuid + '/' + characteristic.uuid;
+    if (vendorListening[key]) return;
+    characteristic.addEventListener('characteristicvaluechanged', event => {
+      const value = (event.target as GattCharacteristic).value;
+      if (!value) return;
+      const hex = Array.from(new Uint8Array(value.buffer, value.byteOffset, value.byteLength))
+        .map(byte => byte.toString(16).padStart(2, '0')).join(' ');
+      const packet: VendorPacket = {
+        serviceUuid: service.uuid,
+        characteristicUuid: characteristic.uuid,
+        time: new Date().toLocaleTimeString(),
+        hex: hex || '(empty)',
+      };
+      setVendorValues(current => ({...current, [key]: packet.hex}));
+      setVendorPackets(current => [packet, ...current].slice(0, 100));
+    });
+    await characteristic.startNotifications();
+    setVendorListening(current => ({...current, [key]: true}));
+    setVendorMessages(current => ({...current, [key]: 'Listening; start the measurement on the watch'}));
+  }
+
+  async function listenToAllVendorChannels() {
+    let count = 0;
+    for (const service of vendorServices) {
+      for (const characteristic of service.characteristics) {
+        if (!characteristic.properties.notify && !characteristic.properties.indicate) continue;
+        const key = service.uuid + '/' + characteristic.uuid;
+        if (vendorListening[key]) continue;
+        await listenToVendorCharacteristic(service, characteristic);
+        count += 1;
+      }
+    }
+    setStatus(count
+      ? 'Listening on ' + count + ' additional watch channel(s). Start a fresh heart-rate measurement now.'
+      : 'All available watch notification channels are already listening. Start a fresh heart-rate measurement now.');
   }
 
   async function connect() {
@@ -104,6 +145,7 @@ export default function BluetoothTestPage() {
     setVendorValues({});
     setVendorListening({});
     setVendorMessages({});
+    setVendorPackets([]);
     setStatus('Choose your watch in the Bluetooth picker');
 
     try {
@@ -258,6 +300,22 @@ export default function BluetoothTestPage() {
           <p style={{color: colors.muted, lineHeight: 1.6, margin: '0 0 14px'}}>These are the two extra services reported by your watch. LifeTwin lists their characteristic IDs and capabilities. It never sends a command or writes data to the watch. Use Read once or Listen only when offered, then start a measurement on your watch and share the IDs and values shown.</p>
           {!connected && <p style={{color: colors.muted, margin: 0}}>Connect the watch to inspect these services from this page.</p>}
           {connected && vendorServices.length === 0 && <p style={{color: colors.muted, margin: 0}}>The custom services were not exposed to this page. Keep the watch connected and check that another app is not holding its Bluetooth connection.</p>}
+          {connected && vendorServices.length > 0 && <div style={{display: 'flex', flexWrap: 'wrap', gap: 9, alignItems: 'center', marginBottom: 14}}>
+            <button type="button" onClick={() => { void listenToAllVendorChannels(); }} style={{border: 0, borderRadius: 9, padding: '10px 13px', background: colors.teal, color: '#fff', fontWeight: 800, cursor: 'pointer'}}>Listen on all data channels</button>
+            <button type="button" onClick={() => setVendorPackets([])} style={{border: '1px solid ' + colors.line, borderRadius: 9, padding: '9px 12px', background: '#fff', color: colors.ink, fontWeight: 700, cursor: 'pointer'}}>Clear packet log</button>
+            <span style={{fontSize: 13, color: colors.muted}}>{vendorPackets.length} notification packet(s) captured in this tab</span>
+          </div>}
+          {vendorPackets.length > 0 && <div style={{border: '1px solid ' + colors.line, borderRadius: 12, padding: 13, marginBottom: 14, background: colors.pale}}>
+            <div style={{fontWeight: 800, marginBottom: 8}}>Recent watch packets · newest first</div>
+            <div style={{display: 'grid', gap: 6, maxHeight: 240, overflowY: 'auto'}}>
+              {vendorPackets.slice(0, 30).map((packet, index) => (
+                <div key={packet.time + packet.characteristicUuid + index} style={{fontSize: 12, lineHeight: 1.5}}>
+                  <span style={{color: colors.muted}}>{packet.time} · {packet.characteristicUuid.slice(4, 8)} · </span>
+                  <span style={{fontFamily: 'ui-monospace, SFMono-Regular, monospace', wordBreak: 'break-all'}}>{packet.hex}</span>
+                </div>
+              ))}
+            </div>
+          </div>}
           {vendorServices.map(service => (
             <div key={service.uuid} style={{borderTop: '1px solid ' + colors.line, paddingTop: 14, marginTop: 14}}>
               <div style={{fontWeight: 800, color: colors.ink, wordBreak: 'break-all'}}>Service: {service.uuid}</div>
@@ -290,15 +348,7 @@ export default function BluetoothTestPage() {
                             }} style={{border: '1px solid ' + colors.line, borderRadius: 9, padding: '8px 11px', background: '#fff', color: colors.ink, fontWeight: 700, cursor: 'pointer'}}>Read once</button>}
                             {(characteristic.properties.notify || characteristic.properties.indicate) && <button type="button" disabled={!!vendorListening[key]} onClick={async () => {
                               try {
-                                characteristic.addEventListener('characteristicvaluechanged', event => {
-                                  const value = (event.target as GattCharacteristic).value;
-                                  if (!value) return;
-                                  const hex = Array.from(new Uint8Array(value.buffer, value.byteOffset, value.byteLength)).map(byte => byte.toString(16).padStart(2, '0')).join(' ');
-                                  setVendorValues(current => ({...current, [key]: hex || '(empty)'}));
-                                });
-                                await characteristic.startNotifications();
-                                setVendorListening(current => ({...current, [key]: true}));
-                                setVendorMessages(current => ({...current, [key]: 'Listening; start the measurement on the watch'}));
+                                await listenToVendorCharacteristic(service, characteristic);
                               } catch (reason) {
                                 setVendorMessages(current => ({...current, [key]: reason instanceof Error ? reason.message : String(reason)}));
                               }
