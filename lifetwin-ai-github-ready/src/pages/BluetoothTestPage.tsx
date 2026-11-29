@@ -1,0 +1,229 @@
+import {useState} from 'react';
+
+type GattCharacteristic = {
+  value?: DataView | null;
+  startNotifications(): Promise<GattCharacteristic>;
+  addEventListener(type: 'characteristicvaluechanged', listener: (event: Event) => void): void;
+};
+type GattService = { getCharacteristic(uuid: number): Promise<GattCharacteristic> };
+type GattServer = { getPrimaryService(uuid: number): Promise<GattService>; disconnect(): void };
+type BluetoothDevice = {
+  name?: string | null;
+  gatt?: GattServer;
+  addEventListener(type: 'gattserverdisconnected', listener: () => void): void;
+};
+type BluetoothRequest = {
+  requestDevice(options: { acceptAllDevices: boolean; optionalServices: number[] }): Promise<BluetoothDevice>;
+};
+type Reading = { value: number; time: string };
+
+const colors = {
+  ink: '#102b32',
+  muted: '#60777d',
+  teal: '#087f82',
+  pale: '#eaf6f5',
+  line: '#d8e7e6',
+  white: '#ffffff',
+  warning: '#9a6214',
+};
+
+function parseHeartRate(data: DataView): number | null {
+  if (data.byteLength < 2) return null;
+  const flags = data.getUint8(0);
+  return flags & 1
+    ? data.byteLength >= 3 ? data.getUint16(1, true) : null
+    : data.getUint8(1);
+}
+
+function parseSfloat(data: DataView, offset: number): number | null {
+  if (data.byteLength < offset + 2) return null;
+  const raw = data.getUint16(offset, true);
+  let mantissa = raw & 0x0fff;
+  if (mantissa >= 0x0800) mantissa -= 0x1000;
+  let exponent = (raw >> 12) & 0x0f;
+  if (exponent >= 8) exponent -= 16;
+  const value = mantissa * Math.pow(10, exponent);
+  return Number.isFinite(value) && value >= 0 && value <= 100 ? value : null;
+}
+
+export default function BluetoothTestPage() {
+  const [supported] = useState(() => typeof navigator !== 'undefined' && 'bluetooth' in navigator);
+  const [connecting, setConnecting] = useState(false);
+  const [connected, setConnected] = useState(false);
+  const [deviceName, setDeviceName] = useState('');
+  const [status, setStatus] = useState('Ready to connect');
+  const [error, setError] = useState('');
+  const [heartRate, setHeartRate] = useState<Reading | null>(null);
+  const [oxygen, setOxygen] = useState<Reading | null>(null);
+  const [services, setServices] = useState<string[]>([]);
+  const [server, setServer] = useState<GattServer | null>(null);
+
+  function disconnect() {
+    server?.disconnect();
+    setServer(null);
+    setConnected(false);
+    setServices([]);
+    setStatus('Disconnected');
+    setError('');
+  }
+
+  async function connect() {
+    const bluetooth = (navigator as Navigator & { bluetooth?: BluetoothRequest }).bluetooth;
+    if (!bluetooth) {
+      setError('Web Bluetooth is unavailable in this browser. Open this HTTPS page in desktop Chrome or Edge.');
+      return;
+    }
+
+    setConnecting(true);
+    setError('');
+    setHeartRate(null);
+    setOxygen(null);
+    setServices([]);
+    setStatus('Choose your watch in the Bluetooth picker');
+
+    try {
+      const device = await bluetooth.requestDevice({
+        acceptAllDevices: true,
+        optionalServices: [0x180d, 0x1822],
+      });
+      setDeviceName(device.name || 'Bluetooth device');
+      const gatt = await device.gatt?.connect();
+      if (!gatt) throw new Error('The watch did not open a Bluetooth connection.');
+      setServer(gatt);
+      setConnected(true);
+      setStatus('Connected. Checking for standard health measurements.');
+      device.addEventListener('gattserverdisconnected', () => {
+        setConnected(false);
+        setServer(null);
+        setStatus('Watch disconnected');
+      });
+
+      const found: string[] = [];
+      try {
+        const service = await gatt.getPrimaryService(0x180d);
+        const measurement = await service.getCharacteristic(0x2a37);
+        measurement.addEventListener('characteristicvaluechanged', event => {
+          const value = (event.target as GattCharacteristic).value;
+          if (!value) return;
+          const bpm = parseHeartRate(value);
+          if (bpm !== null) setHeartRate({value: bpm, time: new Date().toLocaleTimeString()});
+        });
+        await measurement.startNotifications();
+        found.push('Heart rate');
+        setServices([...found]);
+      } catch {
+        // The service is optional; many consumer watches do not expose it.
+      }
+
+      try {
+        const service = await gatt.getPrimaryService(0x1822);
+        const measurement = await service.getCharacteristic(0x2a5e);
+        measurement.addEventListener('characteristicvaluechanged', event => {
+          const value = (event.target as GattCharacteristic).value;
+          if (!value || value.byteLength < 3) return;
+          const spo2 = parseSfloat(value, 1);
+          const pulse = parseSfloat(value, 3);
+          if (spo2 !== null) setOxygen({value: Math.round(spo2 * 10) / 10, time: new Date().toLocaleTimeString()});
+          if (pulse !== null) setHeartRate(current => current ?? {value: Math.round(pulse), time: new Date().toLocaleTimeString()});
+        });
+        await measurement.startNotifications();
+        found.push('Pulse oximeter');
+        setServices([...found]);
+      } catch {
+        // The service is optional; many consumer watches do not expose it.
+      }
+
+      if (found.length) {
+        setStatus('Connected. Waiting for the watch to send a measurement.');
+      } else {
+        setStatus('Connected, but no supported standard health service was found.');
+        setError('This watch connection did not expose the standard Bluetooth heart-rate or pulse-oximeter services. The watch may use a private protocol available only to its companion app.');
+      }
+    } catch (reason) {
+      const message = reason instanceof Error ? reason.message : String(reason);
+      if (/cancel|abort/i.test(message)) {
+        setStatus('Scan cancelled');
+        setError('Click Scan again and choose the watch in Chrome or Edge.');
+      } else {
+        setStatus('Could not connect');
+        setError(message);
+      }
+    } finally {
+      setConnecting(false);
+    }
+  }
+
+  const cardStyle = {
+    border: '1px solid ' + colors.line,
+    borderRadius: 18,
+    background: colors.white,
+    padding: 22,
+    minHeight: 145,
+    boxShadow: '0 12px 35px rgba(16,43,50,.05)',
+  } as const;
+
+  const metric = (label: string, value: Reading | null, empty: string) => (
+    <article style={cardStyle}>
+      <div style={{fontSize: 12, fontWeight: 800, color: colors.muted, letterSpacing: '.1em', textTransform: 'uppercase'}}>{label}</div>
+      <div style={{fontSize: 32, fontWeight: 800, color: colors.ink, margin: '15px 0 5px'}}>
+        {value ? label === 'Heart rate' ? value.value + ' BPM' : value.value + '%' : '—'}
+      </div>
+      <div style={{fontSize: 13, color: colors.muted}}>{value ? 'Received at ' + value.time : empty}</div>
+    </article>
+  );
+
+  return (
+    <main style={{minHeight: '100vh', background: 'linear-gradient(145deg, #e9f7f6, #f7fafb 48%, #edf3f7)', color: colors.ink, padding: '32px 18px 64px', fontFamily: 'Inter, ui-sans-serif, system-ui, sans-serif'}}>
+      <div style={{maxWidth: 980, margin: '0 auto'}}>
+        <nav style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 14, marginBottom: 44}}>
+          <a href="/" style={{color: colors.teal, fontWeight: 800, textDecoration: 'none'}}>← LifeTwin home</a>
+          <span style={{border: '1px solid #b9dcda', borderRadius: 99, padding: '8px 12px', color: colors.teal, fontSize: 11, fontWeight: 800, letterSpacing: '.12em'}}>WATCH CONNECTION TEST</span>
+        </nav>
+
+        <header style={{maxWidth: 780, marginBottom: 26}}>
+          <div style={{fontSize: 12, fontWeight: 800, letterSpacing: '.16em', color: colors.teal, textTransform: 'uppercase'}}>Fastrack Jupiter S1 · 38136PP03K</div>
+          <h1 style={{fontSize: 'clamp(36px, 7vw, 64px)', lineHeight: 1.03, letterSpacing: '-.045em', margin: '14px 0'}}>Connect your watch directly to LifeTwin.</h1>
+          <p style={{fontSize: 18, lineHeight: 1.65, color: colors.muted, margin: 0}}>This test uses Bluetooth from the website. It does not install or require another Android app.</p>
+        </header>
+
+        <section style={{border: '1px solid ' + colors.line, borderRadius: 22, background: 'rgba(255,255,255,.88)', padding: 24, boxShadow: '0 18px 50px rgba(16,43,50,.07)'}}>
+          <h2 style={{fontSize: 20, margin: '0 0 8px'}}>Connect the watch</h2>
+          <p style={{color: colors.muted, lineHeight: 1.6, margin: 0}}>Open this page on your laptop in Chrome or Edge. Turn on laptop Bluetooth, wake the watch, and temporarily switch off Bluetooth on your Moto G45 so the Fastrack app releases it. Do not unpair the watch from your phone.</p>
+          <div style={{display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, marginTop: 18}}>
+            <button type="button" disabled={!supported || connecting || connected} onClick={() => { void connect(); }} style={{border: 0, borderRadius: 12, padding: '13px 18px', color: '#fff', background: supported ? colors.teal : '#87999c', fontWeight: 800, fontSize: 15, cursor: supported ? 'pointer' : 'not-allowed'}}>
+              {connecting ? 'Checking watch…' : connected ? 'Watch connected' : 'Scan for Bluetooth watch'}
+            </button>
+            {connected && <button type="button" onClick={disconnect} style={{border: '1px solid ' + colors.line, borderRadius: 12, padding: '12px 16px', background: '#fff', color: colors.ink, fontWeight: 700, cursor: 'pointer'}}>Disconnect</button>}
+            <span style={{color: colors.muted, fontSize: 14}}>{status}</span>
+          </div>
+          {!supported && <p role="alert" style={{color: colors.warning, lineHeight: 1.5}}>Web Bluetooth is not available here. Use Chrome or Edge on a laptop over HTTPS.</p>}
+          {deviceName && <p style={{color: colors.muted, marginBottom: 0}}>Selected device: <strong>{deviceName}</strong></p>}
+          {error && <p role="alert" style={{color: colors.warning, lineHeight: 1.55, marginBottom: 0}}>{error}</p>}
+        </section>
+
+        <section style={{marginTop: 18}}>
+          <h2 style={{fontSize: 20, marginBottom: 12}}>Live readings from this connection</h2>
+          <div style={{display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12}}>
+            {metric('Heart rate', heartRate, services.includes('Heart rate') ? 'Service found; waiting for a reading' : connected ? 'Not exposed by this connection' : 'Not checked yet')}
+            {metric('SpO₂', oxygen, services.includes('Pulse oximeter') ? 'Service found; waiting for a reading' : connected ? 'Not exposed by this connection' : 'Not checked yet')}
+            <article style={cardStyle}>
+              <div style={{fontSize: 12, fontWeight: 800, color: colors.muted, letterSpacing: '.1em', textTransform: 'uppercase'}}>Sleep</div>
+              <div style={{fontSize: 24, fontWeight: 800, color: colors.ink, margin: '15px 0 5px'}}>Not available over standard BLE</div>
+              <div style={{fontSize: 13, color: colors.muted}}>Sleep needs a documented watch protocol or a phone health-data bridge.</div>
+            </article>
+          </div>
+        </section>
+
+        <section style={{marginTop: 18, border: '1px solid ' + colors.line, borderRadius: 18, background: colors.pale, padding: 22}}>
+          <h2 style={{fontSize: 18, margin: '0 0 10px'}}>What this test will tell you</h2>
+          <ul style={{color: colors.muted, lineHeight: 1.8, paddingLeft: 21, margin: 0}}>
+            <li>Whether the watch lets a browser connect directly over Bluetooth.</li>
+            <li>Whether it publishes standard heart-rate or pulse-oximeter measurements.</li>
+            <li>If it connects but publishes neither, the watch uses a private protocol; the website cannot read those values directly without protocol support.</li>
+          </ul>
+          <p style={{fontSize: 13, color: colors.muted, lineHeight: 1.6, marginBottom: 0}}>This prototype keeps readings in the open browser tab and does not upload them. Chrome or Edge asks you to choose a Bluetooth device after you press Scan. Cancel if you cannot identify the watch. Bluetooth permissions apply only to this website/browser.</p>
+        </section>
+      </div>
+    </main>
+  );
+}
