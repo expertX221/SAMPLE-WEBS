@@ -1,21 +1,34 @@
 import {useState} from 'react';
 
 type GattCharacteristic = {
+  uuid: string;
   value?: DataView | null;
+  properties: { read?: boolean; write?: boolean; writeWithoutResponse?: boolean; notify?: boolean; indicate?: boolean };
+  readValue(): Promise<DataView>;
   startNotifications(): Promise<GattCharacteristic>;
   addEventListener(type: 'characteristicvaluechanged', listener: (event: Event) => void): void;
 };
-type GattService = { getCharacteristic(uuid: number): Promise<GattCharacteristic> };
-type GattServer = { getPrimaryService(uuid: number): Promise<GattService>; disconnect(): void };
+type GattService = {
+  uuid: string;
+  getCharacteristic(uuid: string | number): Promise<GattCharacteristic>;
+  getCharacteristics(): Promise<GattCharacteristic[]>;
+};
+type GattServer = { getPrimaryService(uuid: string | number): Promise<GattService>; disconnect(): void };
 type BluetoothDevice = {
   name?: string | null;
   gatt?: GattServer;
   addEventListener(type: 'gattserverdisconnected', listener: () => void): void;
 };
 type BluetoothRequest = {
-  requestDevice(options: { acceptAllDevices: boolean; optionalServices: number[] }): Promise<BluetoothDevice>;
+  requestDevice(options: { acceptAllDevices: boolean; optionalServices: Array<string | number> }): Promise<BluetoothDevice>;
 };
+type VendorServiceInfo = { uuid: string; characteristics: GattCharacteristic[] };
 type Reading = { value: number; time: string };
+
+const vendorServiceUuids = [
+  '00002760-0000-1000-8000-00805f9b34fb',
+  '000027f0-0000-1000-8000-00805f9b34fb',
+] as const;
 
 const colors = {
   ink: '#102b32',
@@ -56,6 +69,10 @@ export default function BluetoothTestPage() {
   const [heartRate, setHeartRate] = useState<Reading | null>(null);
   const [oxygen, setOxygen] = useState<Reading | null>(null);
   const [services, setServices] = useState<string[]>([]);
+  const [vendorServices, setVendorServices] = useState<VendorServiceInfo[]>([]);
+  const [vendorValues, setVendorValues] = useState<Record<string, string>>({});
+  const [vendorListening, setVendorListening] = useState<Record<string, boolean>>({});
+  const [vendorMessages, setVendorMessages] = useState<Record<string, string>>({});
   const [server, setServer] = useState<GattServer | null>(null);
 
   function disconnect() {
@@ -63,6 +80,10 @@ export default function BluetoothTestPage() {
     setServer(null);
     setConnected(false);
     setServices([]);
+    setVendorServices([]);
+    setVendorValues({});
+    setVendorListening({});
+    setVendorMessages({});
     setStatus('Disconnected');
     setError('');
   }
@@ -79,12 +100,16 @@ export default function BluetoothTestPage() {
     setHeartRate(null);
     setOxygen(null);
     setServices([]);
+    setVendorServices([]);
+    setVendorValues({});
+    setVendorListening({});
+    setVendorMessages({});
     setStatus('Choose your watch in the Bluetooth picker');
 
     try {
       const device = await bluetooth.requestDevice({
         acceptAllDevices: true,
-        optionalServices: [0x180d, 0x1822],
+        optionalServices: [0x180d, 0x1822, ...vendorServiceUuids],
       });
       setDeviceName(device.name || 'Bluetooth device');
       const gatt = await device.gatt?.connect();
@@ -133,11 +158,25 @@ export default function BluetoothTestPage() {
         // The service is optional; many consumer watches do not expose it.
       }
 
+      const exposed: VendorServiceInfo[] = [];
+      for (const uuid of vendorServiceUuids) {
+        try {
+          const service = await gatt.getPrimaryService(uuid);
+          const characteristics = await service.getCharacteristics();
+          exposed.push({uuid: service.uuid, characteristics});
+        } catch {
+          // A vendor service may not be exposed to this website.
+        }
+      }
+      setVendorServices(exposed);
+
       if (found.length) {
         setStatus('Connected. Waiting for the watch to send a measurement.');
       } else {
-        setStatus('Connected, but no supported standard health service was found.');
-        setError('This watch connection did not expose the standard Bluetooth heart-rate or pulse-oximeter services. The watch may use a private protocol available only to its companion app.');
+        setStatus('Connected, but no standard health measurement has arrived.');
+        setError(exposed.length
+          ? 'The watch exposes custom Bluetooth services. Their characteristics are listed below; inspect only readable or notification characteristics to see whether they carry health data.'
+          : 'This connection did not expose standard health services or the listed custom services to the website.');
       }
     } catch (reason) {
       const message = reason instanceof Error ? reason.message : String(reason);
@@ -212,6 +251,67 @@ export default function BluetoothTestPage() {
               <div style={{fontSize: 13, color: colors.muted}}>Sleep needs a documented watch protocol or a phone health-data bridge.</div>
             </article>
           </div>
+        </section>
+
+        <section style={{marginTop: 18, border: '1px solid ' + colors.line, borderRadius: 18, background: '#fff', padding: 22}}>
+          <h2 style={{fontSize: 18, margin: '0 0 8px'}}>Custom Bluetooth services</h2>
+          <p style={{color: colors.muted, lineHeight: 1.6, margin: '0 0 14px'}}>These are the two extra services reported by your watch. LifeTwin lists their characteristic IDs and capabilities. It never sends a command or writes data to the watch. Use Read once or Listen only when offered, then start a measurement on your watch and share the IDs and values shown.</p>
+          {!connected && <p style={{color: colors.muted, margin: 0}}>Connect the watch to inspect these services from this page.</p>}
+          {connected && vendorServices.length === 0 && <p style={{color: colors.muted, margin: 0}}>The custom services were not exposed to this page. Keep the watch connected and check that another app is not holding its Bluetooth connection.</p>}
+          {vendorServices.map(service => (
+            <div key={service.uuid} style={{borderTop: '1px solid ' + colors.line, paddingTop: 14, marginTop: 14}}>
+              <div style={{fontWeight: 800, color: colors.ink, wordBreak: 'break-all'}}>Service: {service.uuid}</div>
+              {service.characteristics.length === 0
+                ? <p style={{color: colors.muted, marginBottom: 0}}>No characteristics were returned for this service.</p>
+                : <div style={{display: 'grid', gap: 10, marginTop: 10}}>
+                    {service.characteristics.map(characteristic => {
+                      const key = service.uuid + '/' + characteristic.uuid;
+                      const capabilities = [
+                        characteristic.properties.read && 'read',
+                        characteristic.properties.notify && 'notify',
+                        characteristic.properties.indicate && 'indicate',
+                        characteristic.properties.write && 'write',
+                        characteristic.properties.writeWithoutResponse && 'write without response',
+                      ].filter(Boolean).join(' · ') || 'no read/notify/write properties reported';
+                      return (
+                        <div key={key} style={{border: '1px solid ' + colors.line, borderRadius: 12, padding: 13, background: colors.pale}}>
+                          <div style={{fontFamily: 'ui-monospace, SFMono-Regular, monospace', fontSize: 13, wordBreak: 'break-all'}}>{characteristic.uuid}</div>
+                          <div style={{fontSize: 12, color: colors.muted, marginTop: 5}}>Capabilities: {capabilities}</div>
+                          <div style={{display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 10}}>
+                            {characteristic.properties.read && <button type="button" onClick={async () => {
+                              try {
+                                const value = await characteristic.readValue();
+                                const hex = Array.from(new Uint8Array(value.buffer, value.byteOffset, value.byteLength)).map(byte => byte.toString(16).padStart(2, '0')).join(' ');
+                                setVendorValues(current => ({...current, [key]: hex || '(empty)'}));
+                                setVendorMessages(current => ({...current, [key]: 'Read complete'}));
+                              } catch (reason) {
+                                setVendorMessages(current => ({...current, [key]: reason instanceof Error ? reason.message : String(reason)}));
+                              }
+                            }} style={{border: '1px solid ' + colors.line, borderRadius: 9, padding: '8px 11px', background: '#fff', color: colors.ink, fontWeight: 700, cursor: 'pointer'}}>Read once</button>}
+                            {(characteristic.properties.notify || characteristic.properties.indicate) && <button type="button" disabled={!!vendorListening[key]} onClick={async () => {
+                              try {
+                                characteristic.addEventListener('characteristicvaluechanged', event => {
+                                  const value = (event.target as GattCharacteristic).value;
+                                  if (!value) return;
+                                  const hex = Array.from(new Uint8Array(value.buffer, value.byteOffset, value.byteLength)).map(byte => byte.toString(16).padStart(2, '0')).join(' ');
+                                  setVendorValues(current => ({...current, [key]: hex || '(empty)'}));
+                                });
+                                await characteristic.startNotifications();
+                                setVendorListening(current => ({...current, [key]: true}));
+                                setVendorMessages(current => ({...current, [key]: 'Listening; start the measurement on the watch'}));
+                              } catch (reason) {
+                                setVendorMessages(current => ({...current, [key]: reason instanceof Error ? reason.message : String(reason)}));
+                              }
+                            }} style={{border: 0, borderRadius: 9, padding: '8px 11px', background: colors.teal, color: '#fff', fontWeight: 700, cursor: 'pointer'}}>Listen for updates</button>}
+                          </div>
+                          {vendorValues[key] && <div style={{fontFamily: 'ui-monospace, SFMono-Regular, monospace', fontSize: 13, marginTop: 10, wordBreak: 'break-all'}}>Latest bytes (hex): {vendorValues[key]}</div>}
+                          {vendorMessages[key] && <div style={{fontSize: 12, color: colors.muted, marginTop: 5}}>{vendorMessages[key]}</div>}
+                        </div>
+                      );
+                    })}
+                  </div>}
+            </div>
+          ))}
         </section>
 
         <section style={{marginTop: 18, border: '1px solid ' + colors.line, borderRadius: 18, background: colors.pale, padding: 22}}>
