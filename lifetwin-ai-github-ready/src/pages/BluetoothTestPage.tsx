@@ -403,7 +403,12 @@ export default function BluetoothTestPage() {
 
         {directFiles.length > 0 && (
           <section aria-label="Imported health metrics" className="space-y-3">
-            <div className="text-xs text-slate-500">Imported locally: {directFiles.join(', ')}</div>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="text-xs text-slate-500">Imported locally: {directFiles.join(', ')}</div>
+              <button type="button" onClick={() => { setDirectFiles([]); setDirectMetrics([]); setError(null); }} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50">
+                <Trash2 className="w-3.5 h-3.5" /> Clear imported data
+              </button>
+            </div>
             {directMetrics.length ? (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 {directMetrics.map((metric) => (
