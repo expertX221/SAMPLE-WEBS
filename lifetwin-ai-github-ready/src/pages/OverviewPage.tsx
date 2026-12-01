@@ -219,7 +219,7 @@ export function OverviewPage() {
       label: 'Heart Rate Variability', value: latestCsv.hrvAvg !== null ? latestCsv.hrvAvg.toFixed(1) : '—', unit: 'ms',
       icon: Activity, source: 'Health Connect CSV', time: latestCsv.dateKey, delta: 'Daily average', isDemo: false, color: '#059669',
       series: visibleCsvDays.filter(d => d.hrvAvg !== null).map(d => ({k:d.dateKey.slice(5),v:d.hrvAvg as number})),
-    }] : []),
+    }].filter((card) => card.value !== '—') : []),
   ];
 
   const chartData = useMemo(
@@ -434,7 +434,16 @@ export function OverviewPage() {
         </div>
       </section>
 
-      {/* Daily Wellness Summary & Top Evidence Insights */}
+      {csvDays.length > 0 && <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-900"><span><strong>CSV data connected:</strong> {csvDays.length} dated days are powering this dashboard. Latest imported date: {csvDays[csvDays.length - 1]?.dateKey}.</span><button type="button" onClick={() => navigate('vitals')} className="rounded-lg border border-emerald-300 bg-white px-3 py-2 font-semibold text-[#0B1D39]">Update Health Data Import</button></section>}
+
+      {supplementalData.length > 0 && <section className="grid grid-cols-1 lg:grid-cols-2 gap-6" aria-label="Additional imported health trends">
+        <div className="bg-white rounded-2xl border border-slate-200/90 p-6"><h2 className="font-display font-semibold text-base text-[#0B1D39]">Blood Pressure</h2><p className="text-xs text-slate-500">Daily averages from your uploaded CSV</p><div className="mt-3 h-56"><ResponsiveContainer width="100%" height="100%"><LineChart data={supplementalData}><CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0"/><XAxis dataKey="date" tick={{fontSize:11}}/><YAxis domain={['auto','auto']} tick={{fontSize:11}}/><Tooltip/><Line type="monotone" dataKey="systolic" name="Systolic (mmHg)" stroke="#7c3aed" strokeWidth={2} dot={false} connectNulls/><Line type="monotone" dataKey="diastolic" name="Diastolic (mmHg)" stroke="#0284c7" strokeWidth={2} dot={false} connectNulls/></LineChart></ResponsiveContainer></div></div>
+        <div className="bg-white rounded-2xl border border-slate-200/90 p-6"><h2 className="font-display font-semibold text-base text-[#0B1D39]">Body Temperature</h2><p className="text-xs text-slate-500">°C · latest value and trend from imported CSV</p><div className="mt-3 h-56"><ResponsiveContainer width="100%" height="100%"><LineChart data={supplementalData}><CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0"/><XAxis dataKey="date" tick={{fontSize:11}}/><YAxis domain={['auto','auto']} tick={{fontSize:11}}/><Tooltip/><Line type="monotone" dataKey="temperature" name="Temperature (°C)" stroke="#ea580c" strokeWidth={2} dot={{r:2}} connectNulls/></LineChart></ResponsiveContainer></div></div>
+        <div className="bg-white rounded-2xl border border-slate-200/90 p-6"><h2 className="font-display font-semibold text-base text-[#0B1D39]">Respiratory Rate</h2><p className="text-xs text-slate-500">Breaths per minute · daily average</p><div className="mt-3 h-56"><ResponsiveContainer width="100%" height="100%"><LineChart data={supplementalData}><CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0"/><XAxis dataKey="date" tick={{fontSize:11}}/><YAxis domain={['auto','auto']} tick={{fontSize:11}}/><Tooltip/><Line type="monotone" dataKey="respiration" name="Breaths/min" stroke="#0891b2" strokeWidth={2} dot={{r:2}} connectNulls/></LineChart></ResponsiveContainer></div></div>
+        <div className="bg-white rounded-2xl border border-slate-200/90 p-6"><h2 className="font-display font-semibold text-base text-[#0B1D39]">Daily Calories</h2><p className="text-xs text-slate-500">Total calories reported by Health Connect</p><div className="mt-3 h-56"><ResponsiveContainer width="100%" height="100%"><BarChart data={supplementalData}><CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0"/><XAxis dataKey="date" tick={{fontSize:11}}/><YAxis tick={{fontSize:11}}/><Tooltip/><Bar dataKey="calories" name="Calories (kcal)" fill="#059669" radius={[4,4,0,0]}/></BarChart></ResponsiveContainer></div></div>
+      </section>}
+
+      {marker}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200/90 p-6 space-y-3">
           <h2 className="font-display font-semibold text-lg text-[#0B1D39]">Daily Wellness Summary</h2>
