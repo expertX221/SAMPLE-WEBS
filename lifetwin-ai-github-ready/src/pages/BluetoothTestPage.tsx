@@ -233,16 +233,13 @@ export default function BluetoothTestPage() {
     : null;
 
   return (
-    <main className="min-h-screen bg-gradient-to-br from-[#e9f7f6] via-[#f8fafd] to-[#edf3f7] text-[#0B1D39] px-4 sm:px-6 py-8 pb-20">
+    <div className="min-h-full bg-gradient-to-br from-[#e9f7f6] via-[#f8fafd] to-[#edf3f7] text-[#0B1D39] px-4 sm:px-6 py-8 pb-20">
       <div className="max-w-6xl mx-auto space-y-6">
-        {/* Top bar */}
-        <nav className="flex flex-wrap items-center justify-between gap-3">
-          <a
-            href="/"
-            className="inline-flex items-center gap-1.5 text-sm font-bold text-[#087f82] hover:text-[#065f61] transition-colors"
-          >
-            ← LifeTwin Home
-          </a>
+        {/* Page controls */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <span className="text-xs font-extrabold tracking-widest uppercase text-[#087f82]">
+            Personal health data import
+          </span>
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -255,7 +252,7 @@ export default function BluetoothTestPage() {
               ZIP Vitals Analyzer
             </span>
           </div>
-        </nav>
+        </div>
 
         {/* Hero */}
         <header className="space-y-3">
@@ -761,6 +758,6 @@ export default function BluetoothTestPage() {
           </>
         )}
       </div>
-    </main>
+    </div>
   );
 }
