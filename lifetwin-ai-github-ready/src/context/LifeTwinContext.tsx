@@ -1,5 +1,11 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import {
+  applyLocalApiAction,
+  createDemoWorkspaceSession,
+  localSignIn,
+  localSignUp,
+} from '../lib/localWorkspaceFallback';
+import {
   AppRoute,
   AvatarPreferences,
   ChatMessageItem,
@@ -136,8 +142,22 @@ export function LifeTwinProvider({ children }: { children: React.ReactNode }) {
     setState(newState);
   }, []);
 
+  const stateRef = useRef<FullAppState>(emptyState);
+  stateRef.current = state;
+
+  const isJsonResponse = (res: Response) => {
+    const ct = res.headers.get('content-type') || '';
+    return ct.includes('application/json');
+  };
+
   const apiFetch = useCallback(
     async <T = unknown>(url: string, options: RequestInit = {}): Promise<T> => {
+      if (token?.startsWith('local-')) {
+        const local = applyLocalApiAction(stateRef.current, url, options);
+        setState(local.state);
+        return local.payload as T;
+      }
+
       const headers = new Headers(options.headers || {});
       if (!headers.has('Content-Type') && options.body) {
         headers.set('Content-Type', 'application/json');
@@ -145,17 +165,31 @@ export function LifeTwinProvider({ children }: { children: React.ReactNode }) {
       if (token) {
         headers.set('Authorization', `Bearer ${token}`);
       }
-      const res = await fetch(url, { ...options, headers });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        const msg = data?.error || `Request failed (${res.status})`;
-        setError(msg);
-        throw new Error(msg);
+      try {
+        const res = await fetch(url, { ...options, headers });
+        if (!isJsonResponse(res) && (res.status === 404 || res.status === 405)) {
+          const local = applyLocalApiAction(stateRef.current, url, options);
+          setState(local.state);
+          return local.payload as T;
+        }
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          const msg = data?.error || `Request failed (${res.status})`;
+          setError(msg);
+          throw new Error(msg);
+        }
+        if (data?.state) {
+          setState(data.state);
+        }
+        return data as T;
+      } catch (err) {
+        if (err instanceof TypeError) {
+          const local = applyLocalApiAction(stateRef.current, url, options);
+          setState(local.state);
+          return local.payload as T;
+        }
+        throw err;
       }
-      if (data?.state) {
-        setState(data.state);
-      }
-      return data as T;
     },
     [token]
   );
@@ -168,7 +202,7 @@ export function LifeTwinProvider({ children }: { children: React.ReactNode }) {
 
   // Connect live SSE stream for real-time ESP32 / measurement events
   useEffect(() => {
-    if (!token) {
+    if (!token || token.startsWith('local-')) {
       if (sseRef.current) {
         sseRef.current.close();
         sseRef.current = null;
@@ -212,6 +246,17 @@ export function LifeTwinProvider({ children }: { children: React.ReactNode }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, password }),
       });
+      if (!isJsonResponse(res)) {
+        const local = localSignIn(email, password);
+        if (!local.ok) {
+          setError(local.error);
+          return false;
+        }
+        setToken(local.token);
+        setState(local.state);
+        setRoute(local.state.profile?.onboardingCompleted ? 'overview' : 'onboarding');
+        return true;
+      }
       const data = await res.json();
       if (!res.ok) {
         setError(data.error || 'Sign in failed.');
@@ -221,9 +266,16 @@ export function LifeTwinProvider({ children }: { children: React.ReactNode }) {
       setState(data.state);
       setRoute(data.state.profile?.onboardingCompleted ? 'overview' : 'onboarding');
       return true;
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Network error.');
-      return false;
+    } catch {
+      const local = localSignIn(email, password);
+      if (!local.ok) {
+        setError(local.error);
+        return false;
+      }
+      setToken(local.token);
+      setState(local.state);
+      setRoute(local.state.profile?.onboardingCompleted ? 'overview' : 'onboarding');
+      return true;
     } finally {
       setLoading(false);
     }
@@ -234,18 +286,31 @@ export function LifeTwinProvider({ children }: { children: React.ReactNode }) {
     setError(null);
     try {
       const res = await fetch('/api/auth/demo', { method: 'POST' });
+      if (!isJsonResponse(res)) {
+        const demo = createDemoWorkspaceSession();
+        setToken(demo.token);
+        setState(demo.state);
+        setRoute('overview');
+        return true;
+      }
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error || 'Demo sign in failed.');
-        return false;
+        const demo = createDemoWorkspaceSession();
+        setToken(demo.token);
+        setState(demo.state);
+        setRoute('overview');
+        return true;
       }
       setToken(data.token);
       setState(data.state);
       setRoute('overview');
       return true;
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Network error.');
-      return false;
+    } catch {
+      const demo = createDemoWorkspaceSession();
+      setToken(demo.token);
+      setState(demo.state);
+      setRoute('overview');
+      return true;
     } finally {
       setLoading(false);
     }
@@ -270,6 +335,17 @@ export function LifeTwinProvider({ children }: { children: React.ReactNode }) {
             profile: { ...payload.profile, onboardingCompleted: true },
           }),
         });
+        if (!isJsonResponse(res)) {
+          const local = localSignUp(payload);
+          if (!local.ok) {
+            setError(local.error);
+            return false;
+          }
+          setToken(local.token);
+          setState(local.state);
+          setRoute('connect');
+          return true;
+        }
         const data = await res.json();
         if (!res.ok) {
           setError(data.error || 'Could not create LifeTwin account.');
@@ -279,9 +355,16 @@ export function LifeTwinProvider({ children }: { children: React.ReactNode }) {
         setState(data.state);
         setRoute('connect');
         return true;
-      } catch (e) {
-        setError(e instanceof Error ? e.message : 'Network error.');
-        return false;
+      } catch {
+        const local = localSignUp(payload);
+        if (!local.ok) {
+          setError(local.error);
+          return false;
+        }
+        setToken(local.token);
+        setState(local.state);
+        setRoute('connect');
+        return true;
       } finally {
         setLoading(false);
       }

@@ -315,8 +315,15 @@ export function SettingsPrivacyView() {
   };
 
   const handleExportJson = async () => {
-    const res = await fetch('/api/export', { headers: { Authorization: `Bearer ${token}` } });
-    const blob = await res.blob();
+    let blob: Blob;
+    if (token?.startsWith('local-')) {
+      blob = new Blob([JSON.stringify({ exportedAt: new Date().toISOString(), state }, null, 2)], {
+        type: 'application/json',
+      });
+    } else {
+      const res = await fetch('/api/export', { headers: { Authorization: `Bearer ${token}` } });
+      blob = await res.blob();
+    }
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;

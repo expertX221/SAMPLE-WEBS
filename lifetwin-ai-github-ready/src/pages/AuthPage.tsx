@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ArrowLeft, KeyRound, ShieldCheck } from 'lucide-react';
 import { useLifeTwin } from '../context/LifeTwinContext';
 import { BrandMark } from '../components/common/BrandMark';
+import { localForgotPassword, localResetPassword } from '../lib/localWorkspaceFallback';
 
 export function AuthPage() {
   const { navigate, signIn, signInDemo, loading, error, clearError } = useLifeTwin();
@@ -23,39 +24,85 @@ export function AuthPage() {
     e.preventDefault();
     clearError();
     setStatusMsg(null);
-    const res = await fetch('/api/auth/forgot-password', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      setStatusMsg(data.error || 'Could not start password reset.');
-      return;
+    try {
+      const res = await fetch('/api/auth/forgot-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email }),
+      });
+      const ct = res.headers.get('content-type') || '';
+      if (!ct.includes('application/json')) {
+        const local = localForgotPassword(email);
+        if (!local.ok) {
+          setStatusMsg(local.error);
+          return;
+        }
+        setStatusMsg(local.message);
+        setPreviewCode(local.previewResetCode);
+        setMode('reset');
+        return;
+      }
+      const data = await res.json();
+      if (!res.ok) {
+        setStatusMsg(data.error || 'Could not start password reset.');
+        return;
+      }
+      setStatusMsg(data.message);
+      if (data.previewResetCode) {
+        setPreviewCode(data.previewResetCode);
+      }
+      setMode('reset');
+    } catch {
+      const local = localForgotPassword(email);
+      if (!local.ok) {
+        setStatusMsg(local.error);
+        return;
+      }
+      setStatusMsg(local.message);
+      setPreviewCode(local.previewResetCode);
+      setMode('reset');
     }
-    setStatusMsg(data.message);
-    if (data.previewResetCode) {
-      setPreviewCode(data.previewResetCode);
-    }
-    setMode('reset');
   };
 
   const handleReset = async (e: React.FormEvent) => {
     e.preventDefault();
     clearError();
-    const res = await fetch('/api/auth/reset-password', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, code: resetCode, newPassword }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      setStatusMsg(data.error || 'Reset failed.');
-      return;
+    try {
+      const res = await fetch('/api/auth/reset-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, code: resetCode, newPassword }),
+      });
+      const ct = res.headers.get('content-type') || '';
+      if (!ct.includes('application/json')) {
+        const local = localResetPassword(email, resetCode, newPassword);
+        if (!local.ok) {
+          setStatusMsg(local.error);
+          return;
+        }
+        setStatusMsg(local.message);
+        setPreviewCode(null);
+        setMode('login');
+        return;
+      }
+      const data = await res.json();
+      if (!res.ok) {
+        setStatusMsg(data.error || 'Reset failed.');
+        return;
+      }
+      setStatusMsg(data.message);
+      setPreviewCode(null);
+      setMode('login');
+    } catch {
+      const local = localResetPassword(email, resetCode, newPassword);
+      if (!local.ok) {
+        setStatusMsg(local.error);
+        return;
+      }
+      setStatusMsg(local.message);
+      setPreviewCode(null);
+      setMode('login');
     }
-    setStatusMsg(data.message);
-    setPreviewCode(null);
-    setMode('login');
   };
 
   return (
