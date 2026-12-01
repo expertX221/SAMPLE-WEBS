@@ -13,6 +13,7 @@ import {
   Eye,
   FlaskConical,
   HeartHandshake,
+  HeartPulse,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -44,6 +45,7 @@ const NAV_GROUPS: NavGroup[] = [
       { route: 'monitoring', label: 'Health Monitoring', icon: Activity },
       { route: 'lifestyle', label: 'Lifestyle Tracker', icon: CalendarDays },
       { route: 'devices', label: 'Connected Devices', icon: Cpu },
+      { route: 'vitals', label: 'Health Data Import', icon: HeartPulse },
     ],
   },
   {
