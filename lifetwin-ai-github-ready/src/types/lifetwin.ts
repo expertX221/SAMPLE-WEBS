@@ -7,7 +7,6 @@ export type AppRoute =
   | 'overview'
   | 'monitoring'
   | 'lifestyle'
-  | 'devices'
   | 'vitals'
   | 'insights'
   | 'memory'
