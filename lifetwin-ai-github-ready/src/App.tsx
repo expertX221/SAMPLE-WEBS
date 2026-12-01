@@ -9,6 +9,7 @@ import { ConnectSourcesPage } from './pages/ConnectSourcesPage';
 import { DashboardShell } from './components/layout/DashboardShell';
 import { OverviewPage } from './pages/OverviewPage';
 import { HealthMonitoringPage } from './pages/HealthMonitoringPage';
+import BluetoothTestPage from './pages/BluetoothTestPage';
 import { LifestyleTrackerPage } from './pages/LifestyleTrackerPage';
 import { DigitalTwinPage } from './pages/DigitalTwinPage';
 import {
@@ -82,6 +83,7 @@ const ROUTE_TITLES: Record<AppRoute, string> = {
   monitoring: 'Health Monitoring',
   lifestyle: 'Lifestyle Tracker',
   devices: 'Connected Devices',
+  vitals: 'Health Data Import',
   insights: 'AI Insights',
   memory: 'Personal Health Memory',
   lifegraph: 'LifeGraph Relationship Explorer',
@@ -174,6 +176,8 @@ function LifeTwinRouter() {
         return <LifestyleTrackerPage />;
       case 'devices':
         return <ConnectSourcesPage embedded />;
+      case 'vitals':
+        return <BluetoothTestPage />;
       case 'insights':
         return <EvidenceInsightsView mode="insights" />;
       case 'memory':
