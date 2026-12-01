@@ -9,7 +9,6 @@ import {
   Smile,
   Zap,
   ArrowRight,
-  Cpu,
 } from 'lucide-react';
 import {
   Area,
@@ -56,7 +55,6 @@ export function OverviewPage() {
 
   const insights = useMemo(() => generateEvidenceInsights(state.measurements), [state.measurements]);
 
-  const connectedCount = state.devices.filter((d) => d.status !== 'disconnected').length;
   const firstName = (state.profile?.fullName || 'Member').split(' ')[0];
   const todayFormatted = new Date().toLocaleDateString(undefined, {
     weekday: 'long',
@@ -202,13 +200,6 @@ export function OverviewPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <button
-            onClick={() => navigate('devices')}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
-          >
-            <Cpu className="w-4 h-4 text-sky-600" />
-            {connectedCount > 0 ? `${connectedCount} Device(s) Paired` : 'No Device Connected (Demo / Manual)'}
-          </button>
           <button
             onClick={() => navigate('lifestyle')}
             className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#0284C7] text-white text-xs font-semibold hover:bg-sky-700 cursor-pointer"
