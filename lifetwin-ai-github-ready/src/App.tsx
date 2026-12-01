@@ -82,7 +82,6 @@ const ROUTE_TITLES: Record<AppRoute, string> = {
   overview: 'Overview',
   monitoring: 'Health Monitoring',
   lifestyle: 'Lifestyle Tracker',
-  devices: 'Connected Devices',
   vitals: 'Health Data Import',
   insights: 'AI Insights',
   memory: 'Personal Health Memory',
@@ -174,8 +173,6 @@ function LifeTwinRouter() {
         return <HealthMonitoringPage />;
       case 'lifestyle':
         return <LifestyleTrackerPage />;
-      case 'devices':
-        return <ConnectSourcesPage embedded />;
       case 'vitals':
         return <BluetoothTestPage />;
       case 'insights':
