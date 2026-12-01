@@ -26,7 +26,7 @@ import {
   YAxis,
 } from 'recharts';
 import { useLifeTwin } from '../context/LifeTwinContext';
-import { loadHealthConnectSnapshot, subscribeHealthConnectUpdates, type HealthConnectDay } from '../lib/healthConnectCsv';
+import { cacheHealthConnectSnapshot, loadHealthConnectSnapshot, restoreHealthConnectSnapshot, subscribeHealthConnectUpdates, syncHealthConnectSnapshot, type HealthConnectDay } from '../lib/healthConnectCsv';
 import type { HealthMeasurement } from '../types/lifetwin';
 import {
   computeAverage,
@@ -43,7 +43,19 @@ export function OverviewPage() {
   useEffect(() => {
     const refresh = () => setCsvDays(loadHealthConnectSnapshot(userId).days);
     refresh();
-    return subscribeHealthConnectUpdates(refresh);
+    const unsubscribe = subscribeHealthConnectUpdates(refresh);
+    let active = true;
+    void restoreHealthConnectSnapshot(userId).then(async (remote) => {
+      if (!active) return;
+      const local = loadHealthConnectSnapshot(userId);
+      if (remote?.days?.length && (!local.updatedAt || remote.updatedAt > local.updatedAt)) {
+        cacheHealthConnectSnapshot(userId, remote);
+      } else if (local.days.length) {
+        try { await syncHealthConnectSnapshot(userId, local); } catch { /* local dashboard data remains available */ }
+      }
+      refresh();
+    }).catch(() => { /* cloud store is optional; use the local snapshot */ });
+    return () => { active = false; unsubscribe(); };
   }, [userId]);
   const [range, setRange] = useState<DateRangeFilter>('30d');
   const [customStart, setCustomStart] = useState('');
@@ -60,7 +72,7 @@ export function OverviewPage() {
         heartRateBpm: day.heartRateAvg ?? old?.heartRateBpm ?? null,
         restingHrBpm: day.restingHrAvg ?? old?.restingHrBpm ?? null,
         spo2Pct: day.spo2Avg ?? old?.spo2Pct ?? null,
-        isExperimentalSpo2: day.spo2Avg !== null ? true : old?.isExperimentalSpo2 ?? false,
+        isExperimentalSpo2: old?.isExperimentalSpo2 ?? false,
         sleepHours: old?.sleepHours ?? null, sleepStart: old?.sleepStart ?? null, sleepEnd: old?.sleepEnd ?? null,
         sleepConsistencyScore: old?.sleepConsistencyScore ?? null,
         steps: day.steps ?? old?.steps ?? null, activeMinutes: old?.activeMinutes ?? null,
@@ -117,19 +129,19 @@ export function OverviewPage() {
       delta: deltaStr(latest?.heartRateBpm, previous?.heartRateBpm, 'BPM'),
       isDemo: latest?.isDemo ?? false,
       color: '#e11d48',
-      series: filtered.map((m) => ({ k: m.dateKey.slice(5), v: m.heartRateBpm ?? 0 })),
+      series: filtered.filter((m) => m.heartRateBpm !== null).map((m) => ({ k: m.dateKey.slice(5), v: m.heartRateBpm as number })),
     },
     {
-      label: 'SpO2 Estimate',
+      label: latestCsv?.spo2Avg !== null && latestCsv?.spo2Avg !== undefined ? 'Oxygen Saturation' : 'SpO2 Estimate',
       value: latest?.spo2Pct !== null && latest?.spo2Pct !== undefined ? `${latest.spo2Pct}` : '—',
-      unit: '% (Exp.)',
+      unit: latestCsv?.spo2Avg !== null && latestCsv?.spo2Avg !== undefined ? '%' : '% (Exp.)',
       icon: Droplets,
       source: latest?.isExperimentalSpo2 ? `${latest.sourceDevice} · Experimental` : latest?.sourceDevice || 'No source',
       time: latest?.dateKey || 'No date',
       delta: deltaStr(latest?.spo2Pct, previous?.spo2Pct, '%'),
       isDemo: latest?.isDemo ?? false,
       color: '#0284c7',
-      series: filtered.map((m) => ({ k: m.dateKey.slice(5), v: m.spo2Pct ?? 97 })),
+      series: filtered.filter((m) => m.spo2Pct !== null).map((m) => ({ k: m.dateKey.slice(5), v: m.spo2Pct as number })),
     },
     {
       label: 'Resting Heart Rate',
@@ -141,7 +153,7 @@ export function OverviewPage() {
       delta: deltaStr(latest?.restingHrBpm, previous?.restingHrBpm, 'BPM'),
       isDemo: latest?.isDemo ?? false,
       color: '#be123c',
-      series: filtered.map((m) => ({ k: m.dateKey.slice(5), v: m.restingHrBpm ?? 60 })),
+      series: filtered.filter((m) => m.restingHrBpm !== null).map((m) => ({ k: m.dateKey.slice(5), v: m.restingHrBpm as number })),
     },
     {
       label: 'Sleep Duration',
@@ -153,7 +165,7 @@ export function OverviewPage() {
       delta: deltaStr(latest?.sleepHours, previous?.sleepHours, 'h'),
       isDemo: latest?.isDemo ?? false,
       color: '#4f46e5',
-      series: filtered.map((m) => ({ k: m.dateKey.slice(5), v: m.sleepHours ?? 0 })),
+      series: filtered.filter((m) => m.sleepHours !== null).map((m) => ({ k: m.dateKey.slice(5), v: m.sleepHours as number })),
     },
     {
       label: 'Daily Activity',
@@ -165,7 +177,7 @@ export function OverviewPage() {
       delta: deltaStr(latest?.steps, previous?.steps, 'steps'),
       isDemo: latest?.isDemo ?? false,
       color: '#0d9488',
-      series: filtered.map((m) => ({ k: m.dateKey.slice(5), v: m.steps ?? 0 })),
+      series: filtered.filter((m) => m.steps !== null).map((m) => ({ k: m.dateKey.slice(5), v: m.steps as number })),
     },
     {
       label: 'Exercise Duration',
@@ -177,7 +189,7 @@ export function OverviewPage() {
       delta: deltaStr(latest?.exerciseMinutes, previous?.exerciseMinutes, 'min'),
       isDemo: latest?.isDemo ?? false,
       color: '#059669',
-      series: filtered.map((m) => ({ k: m.dateKey.slice(5), v: m.exerciseMinutes ?? 0 })),
+      series: filtered.filter((m) => m.exerciseMinutes !== null).map((m) => ({ k: m.dateKey.slice(5), v: m.exerciseMinutes as number })),
     },
     {
       label: 'Mood',
@@ -189,7 +201,7 @@ export function OverviewPage() {
       delta: deltaStr(latest?.moodScore, previous?.moodScore, 'pts'),
       isDemo: latest?.isDemo ?? false,
       color: '#2563eb',
-      series: filtered.map((m) => ({ k: m.dateKey.slice(5), v: m.moodScore ?? 0 })),
+      series: filtered.filter((m) => m.moodScore !== null).map((m) => ({ k: m.dateKey.slice(5), v: m.moodScore as number })),
     },
     {
       label: 'Energy',
@@ -201,7 +213,7 @@ export function OverviewPage() {
       delta: deltaStr(latest?.energyScore, previous?.energyScore, 'pts'),
       isDemo: latest?.isDemo ?? false,
       color: '#0ea5e9',
-      series: filtered.map((m) => ({ k: m.dateKey.slice(5), v: m.energyScore ?? 0 })),
+      series: filtered.filter((m) => m.energyScore !== null).map((m) => ({ k: m.dateKey.slice(5), v: m.energyScore as number })),
     },
     ...(latestCsv ? [{
       label: 'Blood Pressure', value: latestCsv.bpSystolic !== null && latestCsv.bpDiastolic !== null ? latestCsv.bpSystolic + '/' + latestCsv.bpDiastolic : '—', unit: 'mmHg',
@@ -292,7 +304,13 @@ export function OverviewPage() {
           ] as const).map(([key, label]) => (
             <button
               key={key}
-              onClick={() => setRange(key)}
+              onClick={() => {
+                if (key === 'custom' && csvDays.length) {
+                  setCustomStart(csvDays[0].dateKey);
+                  setCustomEnd(latestDataDate);
+                }
+                setRange(key);
+              }}
               className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${
                 range === key ? 'bg-[#0B1D39] text-white' : 'text-slate-600 hover:text-[#0B1D39]'
               }`}
@@ -307,6 +325,8 @@ export function OverviewPage() {
             <input
               type="date"
               value={customStart}
+              min={csvDays.length ? csvDays[0].dateKey : undefined}
+              max={csvDays.length ? latestDataDate : undefined}
               onChange={(e) => setCustomStart(e.target.value)}
               className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white font-mono-tabular"
             />
@@ -314,10 +334,17 @@ export function OverviewPage() {
             <input
               type="date"
               value={customEnd}
+              min={csvDays.length ? csvDays[0].dateKey : undefined}
+              max={csvDays.length ? latestDataDate : undefined}
               onChange={(e) => setCustomEnd(e.target.value)}
               className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white font-mono-tabular"
             />
           </div>
+        )}
+        {csvDays.length > 0 && (
+          <span role="status" className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800">
+            Health Connect CSV · {csvDays.length} dates · {csvDays[0].dateKey} to {latestDataDate}
+          </span>
         )}
       </div>
 
@@ -533,3 +560,4 @@ export function OverviewPage() {
     </div>
   );
 }
+

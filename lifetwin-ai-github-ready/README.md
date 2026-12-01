@@ -55,6 +55,10 @@ A personal health intelligence platform that brings together wearable data, IoT 
 
 See [`.env.example`](.env.example) for the supported configuration keys.
 
+### Health CSV cloud backup
+
+Set `DATABASE_URL` in the Vercel project environment to the Neon connection string to enable encrypted cloud backup for Health Connect CSV imports. The browser encrypts each snapshot with AES-GCM before sending it; the encryption key stays in that browser profile. Without `DATABASE_URL`, imports continue to work in the browser and remain local. This browser-held key means the cloud backup restores in the same browser profile; cross-device recovery requires account-based key management.
+
 Never commit `.env`, `.env.local`, API keys, OAuth client secrets, production credentials, or personal database files. Configure secrets through your hosting provider's environment-variable settings.
 
 ## Build
@@ -69,3 +73,4 @@ npm run preview
 - Wearable integrations require the relevant provider credentials and OAuth configuration.
 - Supabase settings are optional and should be configured only when using the Supabase integration.
 - Health measurements and AI-generated explanations are informational and are not a substitute for professional medical advice.
+

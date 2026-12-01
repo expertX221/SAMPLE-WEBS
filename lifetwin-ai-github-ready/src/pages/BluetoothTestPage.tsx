@@ -24,7 +24,7 @@ import {
 } from 'recharts';
 import { analyzeHealthMetricFiles, type HealthMetricCard } from '../lib/healthMetricFiles';
 import { useLifeTwin } from '../context/LifeTwinContext';
-import { parseHealthConnectCsvFiles, saveHealthConnectCsvData } from '../lib/healthConnectCsv';
+import { cacheHealthConnectSnapshot, clearRemoteHealthConnectSnapshot, loadHealthConnectSnapshot, parseHealthConnectCsvFiles, restoreHealthConnectSnapshot, saveHealthConnectCsvData, syncHealthConnectSnapshot, type HealthConnectSnapshot } from '../lib/healthConnectCsv';
 import {
   analyzeHealthZipFiles,
   createSampleVitalsZipBlob,
@@ -91,6 +91,25 @@ export default function BluetoothTestPage() {
   const [activeChart, setActiveChart] = useState<VitalCategory>('heartRate');
   const [tableFilter, setTableFilter] = useState<FilterTab>('all');
   const [csvDashboardStatus, setCsvDashboardStatus] = useState('');
+  const [savedCsvSnapshot, setSavedCsvSnapshot] = useState<HealthConnectSnapshot>(() => loadHealthConnectSnapshot(state.user?.id || 'guest'));
+
+  React.useEffect(() => {
+    let active = true;
+    const userId = state.user?.id || 'guest';
+    setSavedCsvSnapshot(loadHealthConnectSnapshot(userId));
+    void (async () => {
+      try {
+        const remote = await restoreHealthConnectSnapshot(userId);
+        if (!active || !remote?.days?.length) return;
+        const local = loadHealthConnectSnapshot(userId);
+        if (!local.updatedAt || remote.updatedAt > local.updatedAt) {
+          setSavedCsvSnapshot(remote);
+          cacheHealthConnectSnapshot(userId, remote);
+        }
+      } catch { /* local copy remains available when cloud sync is not configured */ }
+    })();
+    return () => { active = false; };
+  }, [state.user?.id]);
 
   const formatTemp = (celsius: number) =>
     tempUnit === 'C' ? `${celsius.toFixed(1)} °C` : `${((celsius * 9) / 5 + 32).toFixed(1)} °F`;
@@ -108,8 +127,15 @@ export default function BluetoothTestPage() {
         const metrics = await analyzeHealthMetricFiles(dataFiles);
         const dailyCsvRows = await parseHealthConnectCsvFiles(dataFiles);
         if (dailyCsvRows.length) {
-          saveHealthConnectCsvData(state.user?.id || 'guest', dailyCsvRows, dataFiles.filter(file => /\\.(csv|tsv)$/i.test(file.name)).map(file => file.name));
-          setCsvDashboardStatus(dailyCsvRows.length + ' daily dates from your CSV files are saved for the Overview dashboard on this device.');
+          const snapshot = saveHealthConnectCsvData(state.user?.id || 'guest', dailyCsvRows, dataFiles.filter(file => /\.(csv|tsv)$/i.test(file.name)).map(file => file.name));
+          setSavedCsvSnapshot(snapshot);
+          try {
+            const synced = await syncHealthConnectSnapshot(state.user?.id || 'guest', snapshot);
+            setSavedCsvSnapshot(synced);
+            setCsvDashboardStatus(dailyCsvRows.length + ' daily dates are saved to your LifeTwin health store and ready for Overview.');
+          } catch {
+            setCsvDashboardStatus(dailyCsvRows.length + ' daily dates are saved in this browser. Cloud storage is not connected yet.');
+          }
         } else {
           setCsvDashboardStatus('');
         }
@@ -167,6 +193,15 @@ export default function BluetoothTestPage() {
     link.download = 'lifetwin-allocated-vitals.json';
     link.click();
     URL.revokeObjectURL(url);
+  }
+
+  async function clearSavedCsvData() {
+    if (!window.confirm('Clear imported CSV health data from this browser and its cloud health store?')) return;
+    localStorage.removeItem('lifetwin-health-connect-csv-v1:' + (state.user?.id || 'guest'));
+    localStorage.removeItem('lifetwin-health-connect-csv-v1:' + (state.user?.id || 'guest') + ':encryption-key');
+    try { await clearRemoteHealthConnectSnapshot(state.user?.id || 'guest'); } catch { setError('Local data was cleared, but cloud data could not be reached.'); }
+    setSavedCsvSnapshot({ days: [], files: [], updatedAt: '' });
+    setCsvDashboardStatus('Imported CSV data cleared.');
   }
 
   const unifiedRows = useMemo<UnifiedRow[]>(() => {
@@ -332,7 +367,7 @@ export default function BluetoothTestPage() {
                 </h2>
                 <p className="text-sm text-slate-600 mt-1">
                   Drag and drop ZIP, CSV, or JSON files here, or browse from your device.
-                  Processed 100% locally in your browser—no data leaves this tab.
+                  CSV records are analyzed in your browser, then saved to the health store when cloud storage is enabled. A local copy is kept on this device.
                 </p>
                 <div className="flex flex-wrap gap-2 mt-3 text-[11px] font-semibold text-slate-500">
                   <span className="px-2 py-0.5 rounded bg-slate-100">Health Connect .db</span>
@@ -411,6 +446,22 @@ export default function BluetoothTestPage() {
             </div>
           )}
         </section>
+
+        {savedCsvSnapshot.days.length > 0 && (
+          <section aria-label="Saved CSV health data" className="rounded-2xl border border-emerald-200 bg-white p-5 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-display text-lg font-bold text-[#0B1D39]">Health data saved for Overview</h2>
+                <p className="mt-1 text-sm text-slate-600">{savedCsvSnapshot.days.length} dates · {savedCsvSnapshot.days[0].dateKey} through {savedCsvSnapshot.days[savedCsvSnapshot.days.length - 1].dateKey}</p>
+                {savedCsvSnapshot.files.length > 0 && <p className="mt-1 text-xs text-slate-500">Files: {savedCsvSnapshot.files.join(', ')}</p>}
+              </div>
+              <div className="flex gap-2">
+                <button type="button" onClick={() => navigate('overview')} className="rounded-lg bg-[#0B1D39] px-3 py-2 text-xs font-semibold text-white">View Overview</button>
+                <button type="button" onClick={() => void clearSavedCsvData()} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600">Clear imported data</button>
+              </div>
+            </div>
+          </section>
+        )}
 
         {directFiles.length > 0 && (
           <section aria-label="Imported health metrics" className="space-y-3">
@@ -812,3 +863,4 @@ export default function BluetoothTestPage() {
     </div>
   );
 }
+

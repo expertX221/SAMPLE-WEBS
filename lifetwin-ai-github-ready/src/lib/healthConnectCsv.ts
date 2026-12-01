@@ -101,8 +101,53 @@ export function saveHealthConnectCsvData(userId:string,days:HealthConnectDay[],f
   window.dispatchEvent(new CustomEvent('lifetwin-health-connect-csv-updated',{detail:{userId}}));
   return snapshot;
 }
+function bytesToBase64(bytes:Uint8Array):string{let binary='';bytes.forEach(byte=>{binary+=String.fromCharCode(byte);});return btoa(binary);}
+function base64ToBytes(value:string):Uint8Array{return Uint8Array.from(atob(value),char=>char.charCodeAt(0));}
+async function getSnapshotKey(userId:string):Promise<CryptoKey>{
+  const keyName=storageKey(userId)+':encryption-key';
+  let raw=localStorage.getItem(keyName);
+  if(!raw){const bytes=crypto.getRandomValues(new Uint8Array(32));raw=bytesToBase64(bytes);localStorage.setItem(keyName,raw);}
+  return crypto.subtle.importKey('raw',base64ToBytes(raw),{name:'AES-GCM'},false,['encrypt','decrypt']);
+}
+async function encryptSnapshot(userId:string,snapshot:HealthConnectSnapshot){
+  const key=await getSnapshotKey(userId);const iv=crypto.getRandomValues(new Uint8Array(12));
+  const plaintext=new TextEncoder().encode(JSON.stringify(snapshot));
+  const ciphertext=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,plaintext);
+  return{version:1,iv:bytesToBase64(iv),ciphertext:bytesToBase64(new Uint8Array(ciphertext))};
+}
+async function decryptSnapshot(userId:string,value:any):Promise<HealthConnectSnapshot>{
+  if(value?.version!==1||typeof value.iv!=='string'||typeof value.ciphertext!=='string')throw new Error('Saved health data has an unsupported encrypted format.');
+  const key=await getSnapshotKey(userId);const plaintext=await crypto.subtle.decrypt({name:'AES-GCM',iv:base64ToBytes(value.iv)},key,base64ToBytes(value.ciphertext));
+  const snapshot=JSON.parse(new TextDecoder().decode(plaintext)) as HealthConnectSnapshot;
+  if(!Array.isArray(snapshot.days))throw new Error('Saved health data could not be read on this browser.');
+  return snapshot;
+}
+export function cacheHealthConnectSnapshot(userId:string,snapshot:HealthConnectSnapshot):void{
+  try{localStorage.setItem(storageKey(userId),JSON.stringify(snapshot));window.dispatchEvent(new CustomEvent('lifetwin-health-connect-csv-updated',{detail:{userId}}));}catch{/* keep the in-memory dashboard usable if storage is full */}
+}
+/** Persist this browser's imported health snapshot to the private server-side store. */
+export async function syncHealthConnectSnapshot(userId:string,snapshot:HealthConnectSnapshot):Promise<HealthConnectSnapshot>{
+  const encrypted=await encryptSnapshot(userId,snapshot);
+  const response=await fetch('/api/health-data',{method:'PUT',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({userId,encrypted})});
+  const payload=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(payload.error||'Cloud health-data sync is unavailable.');
+  return snapshot;
+}
+/** Restore the last server snapshot after a reload or when local browser data was cleared. */
+export async function restoreHealthConnectSnapshot(userId:string):Promise<HealthConnectSnapshot|null>{
+  const response=await fetch('/api/health-data?userId='+encodeURIComponent(userId),{credentials:'same-origin'});
+  if(response.status===404||response.status===503)return null;
+  const payload=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(payload.error||'Could not load saved health data.');
+  return payload.encrypted?decryptSnapshot(userId,payload.encrypted):null;
+}
+export async function clearRemoteHealthConnectSnapshot(userId:string):Promise<void>{
+  const response=await fetch('/api/health-data?userId='+encodeURIComponent(userId),{method:'DELETE',credentials:'same-origin'});
+  if(!response.ok&&response.status!==404){const payload=await response.json().catch(()=>({}));throw new Error(payload.error||'Could not clear saved health data.');}
+}
 export function subscribeHealthConnectUpdates(handler:()=>void):()=>void{
   const changed=(event:Event)=>handler();
   window.addEventListener('storage',changed);window.addEventListener('lifetwin-health-connect-csv-updated',changed);
   return()=>{window.removeEventListener('storage',changed);window.removeEventListener('lifetwin-health-connect-csv-updated',changed);};
 }
+
