@@ -59,6 +59,7 @@ export function LifestyleTrackerPage() {
   const completion=Math.round(completionValues.filter(Boolean).length/4*100);
   const comparisons=useMemo(()=>({sleep:compareSevenDayMetric(records,'sleepHours',today),exercise:compareSevenDayMetric(records,'exerciseMinutes',today),mood:compareSevenDayMetric(records,'moodScore',today),energy:compareSevenDayMetric(records,'energyScore',today)}),[records,today]);
   const todayHasEntry=Boolean(todayEntry);
+  useEffect(()=>{ if(!('Notification' in window)||Notification.permission!=='granted') return; const check=()=>{ const now=new Date(); const scheduled=reminderTime.split(':').map(Number); if(now.getHours()!==scheduled[0]||now.getMinutes()!==scheduled[1]||todayHasEntry) return; const key=localKey(userId,'notified-'+today); if(localStorage.getItem(key)==='yes') return; new Notification('LifeTwin reminder',{body:'Your daily lifestyle check-in is ready.'}); localStorage.setItem(key,'yes'); }; const timer=window.setInterval(check,30000); check(); return ()=>window.clearInterval(timer); },[reminderTime,todayHasEntry,today,userId]);
   const patch=(value:Partial<LifestyleForm>)=>{ setForm(old=>({...old,...value})); setSavedMessage(''); };
   const toggleHabit=(habit:string)=>patch({habits:form.habits.includes(habit)?form.habits.filter(item=>item!==habit):[...form.habits,habit]});
   const addHabit=()=>{ const name=window.prompt('Name your habit'); if(!name?.trim())return; const next=[...habits,name.trim()]; setHabits(next); localStorage.setItem(localKey(userId,'habits'),JSON.stringify(next)); };
