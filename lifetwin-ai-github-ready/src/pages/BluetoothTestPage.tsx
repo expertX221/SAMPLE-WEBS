@@ -209,11 +209,6 @@ function rowsFromMatrix(matrix: string[][]): Record<string, unknown>[] {
   });
 }
 
-function parseXlsxXml(bytes: Uint8Array): Record<string, unknown>[] {
-  const entries: ZipEntry[] = [];
-  return entries;
-}
-
 async function unzipEntries(buffer: ArrayBuffer): Promise<ZipEntry[]> {
   const bytes = new Uint8Array(buffer);
   const view = new DataView(buffer);
@@ -418,9 +413,11 @@ function rowToVitals(record: Record<string, unknown>, source: string, order: num
     }
   }
 
-  if (sys !== undefined && dia !== undefined && sys >= 50 && sys <= 260 && dia >= 30 && dia <= 160 && sys > dia) {
-    row.systolic = Math.round(sys);
-    row.diastolic = Math.round(dia);
+  if (sys !== undefined && sys >= 50 && sys <= 260) row.systolic = Math.round(sys);
+  if (dia !== undefined && dia >= 30 && dia <= 160) row.diastolic = Math.round(dia);
+  if (row.systolic !== undefined && row.diastolic !== undefined && row.systolic <= row.diastolic) {
+    delete row.systolic;
+    delete row.diastolic;
   }
   return row.heartRate !== undefined || row.spo2 !== undefined || row.temperatureC !== undefined ||
     row.systolic !== undefined || row.diastolic !== undefined ? row : null;
@@ -507,7 +504,11 @@ function average(values: number[]): string {
 
 function range(values: number[]): string {
   if (!values.length) return 'No readings yet';
-  return Math.min(...values).toFixed(1) + '–' + Math.max(...values).toFixed(1);
+  const bounds = values.reduce((result, value) => ({
+    min: Math.min(result.min, value),
+    max: Math.max(result.max, value),
+  }), { min: values[0], max: values[0] });
+  return bounds.min.toFixed(1) + '–' + bounds.max.toFixed(1);
 }
 
 function Sparkline({ values, color }: { values: number[]; color: string }) {
