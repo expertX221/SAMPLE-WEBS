@@ -29,7 +29,7 @@ function cells(line: string, delimiter: string): string[] {
 
 function descriptor(header: string): { key: string; label: string; unit: string; aggregate: string } | null {
   const raw = header.trim();
-  if (!raw || /^(date|time|timestamp|source|sources|timezone|id|uuid)$/i.test(raw)) return null;
+  if (!raw || /(^|\\b)(date|time|timestamp|source|sources|timezone|id|uuid)(\\b|$)/i.test(raw)) return null;
   const unit = raw.match(/\(([^()]*)\)\s*$/)?.[1]?.trim() ?? "";
   const noUnit = raw.replace(/\s*\([^)]*\)\s*$/, "").trim();
   const match = noUnit.match(/\s+(min|max|avg|average)$/i);
