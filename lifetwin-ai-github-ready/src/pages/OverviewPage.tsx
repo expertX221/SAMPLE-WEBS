@@ -97,7 +97,7 @@ export function OverviewPage() {
   const latestDataDate = accepted.at(-1)?.dateKey ?? '';
   // Keep the current-day upload available in Latest Day and 7 Days. The
   // historical 30-day view is the completed month ending yesterday.
-  const historical30End = latestDataDate ? shiftDate(latestDataDate, -1) : '';
+  const historical30End = latestDataDate ? shiftDateKey(latestDataDate, -1) : '';
   const filtered = useMemo(() => {
     if (!accepted.length) return [];
     if (range === 'daily') return accepted.filter((m) => m.dateKey === latestDataDate);
