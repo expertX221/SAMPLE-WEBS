@@ -147,7 +147,6 @@ export default function BluetoothTestPage() {
     setVendorListening({});
     setVendorMessages({});
     setVendorPackets([]);
-    setCandidateHeartRate(null);
     setStatus('Choose your watch in the Bluetooth picker');
 
     try {
@@ -288,7 +287,7 @@ export default function BluetoothTestPage() {
           <h2 style={{fontSize: 20, marginBottom: 12}}>Live readings from this connection</h2>
           <p style={{color: colors.muted, lineHeight: 1.6, margin: '0 0 12px'}}>This watch sends vendor-specific packets. The earlier 80 BPM estimate came from one sample and was not verified, so it is not shown as a live reading. Raw packets remain below while we identify the heart-rate, SpO₂, and sleep formats.</p>
           <div style={{display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12}}>
-            {metric('Heart rate', heartRate, services.includes('Heart rate') ? 'Service found; waiting for a reading' : connected ? 'Not exposed by this connection' : 'Not checked yet')
+            {metric('Heart rate', heartRate, services.includes('Heart rate') ? 'Service found; waiting for a reading' : connected ? 'Not exposed by this connection' : 'Not checked yet')}
             {metric('SpO₂', oxygen, services.includes('Pulse oximeter') ? 'Service found; waiting for a reading' : connected ? 'Not exposed by this connection' : 'Not checked yet')}
             <article style={cardStyle}>
               <div style={{fontSize: 12, fontWeight: 800, color: colors.muted, letterSpacing: '.1em', textTransform: 'uppercase'}}>Sleep</div>
