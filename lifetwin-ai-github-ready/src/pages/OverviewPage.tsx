@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   Droplets,
@@ -9,6 +9,8 @@ import {
   Smile,
   Zap,
   ArrowRight,
+  Thermometer,
+  Wind,
 } from 'lucide-react';
 import {
   Area,
@@ -24,6 +26,8 @@ import {
   YAxis,
 } from 'recharts';
 import { useLifeTwin } from '../context/LifeTwinContext';
+import { loadHealthConnectSnapshot, subscribeHealthConnectUpdates, type HealthConnectDay } from '../lib/healthConnectCsv';
+import type { HealthMeasurement } from '../types/lifetwin';
 import {
   computeAverage,
   generateEvidenceInsights,
@@ -34,24 +38,57 @@ type DateRangeFilter = 'daily' | '7d' | '30d' | 'custom';
 
 export function OverviewPage() {
   const { state, navigate } = useLifeTwin();
+  const userId = state.user?.id || 'guest';
+  const [csvDays, setCsvDays] = useState<HealthConnectDay[]>([]);
+  useEffect(() => {
+    const refresh = () => setCsvDays(loadHealthConnectSnapshot(userId).days);
+    refresh();
+    return subscribeHealthConnectUpdates(refresh);
+  }, [userId]);
   const [range, setRange] = useState<DateRangeFilter>('30d');
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
 
-  const accepted = useMemo(() => getAcceptedMeasurements(state.measurements), [state.measurements]);
+  const accepted = useMemo(() => {
+    const byDate = new Map<string, HealthMeasurement>();
+    getAcceptedMeasurements(state.measurements).forEach((measurement) => byDate.set(measurement.dateKey, measurement));
+    csvDays.forEach((day) => {
+      const old = byDate.get(day.dateKey);
+      byDate.set(day.dateKey, {
+        id: old?.id || 'csv-' + day.dateKey, userId: old?.userId || userId,
+        recordedAt: old?.recordedAt || day.dateKey + 'T12:00:00.000Z', dateKey: day.dateKey,
+        heartRateBpm: day.heartRateAvg ?? old?.heartRateBpm ?? null,
+        restingHrBpm: day.restingHrAvg ?? old?.restingHrBpm ?? null,
+        spo2Pct: day.spo2Avg ?? old?.spo2Pct ?? null,
+        isExperimentalSpo2: day.spo2Avg !== null ? true : old?.isExperimentalSpo2 ?? false,
+        sleepHours: old?.sleepHours ?? null, sleepStart: old?.sleepStart ?? null, sleepEnd: old?.sleepEnd ?? null,
+        sleepConsistencyScore: old?.sleepConsistencyScore ?? null,
+        steps: day.steps ?? old?.steps ?? null, activeMinutes: old?.activeMinutes ?? null,
+        exerciseMinutes: day.exerciseMinutes ?? old?.exerciseMinutes ?? null,
+        exerciseType: day.exerciseNames.length ? day.exerciseNames.join(', ') : old?.exerciseType ?? null,
+        moodScore: old?.moodScore ?? null, energyScore: old?.energyScore ?? null, focusScore: old?.focusScore ?? null,
+        waterLiters: old?.waterLiters ?? null, screenTimeMinutes: old?.screenTimeMinutes ?? null,
+        habits: old?.habits ?? [], notes: old?.notes ?? '',
+        sourceDevice: 'Health Connect CSV', sourceType: 'manual', signalQualityScore: old?.signalQualityScore ?? 100,
+        qualityFlags: old?.qualityFlags ?? [], isRejected: false, isDemo: false,
+      });
+    });
+    return Array.from(byDate.values()).sort((a,b) => a.dateKey.localeCompare(b.dateKey));
+  }, [state.measurements, csvDays, userId]);
 
+  const latestDataDate = accepted.at(-1)?.dateKey ?? '';
   const filtered = useMemo(() => {
-    if (accepted.length === 0) return [];
-    if (range === 'daily') return accepted.slice(-1);
-    if (range === '7d') return accepted.slice(-7);
-    if (range === 'custom' && customStart && customEnd) {
-      return accepted.filter((m) => m.dateKey >= customStart && m.dateKey <= customEnd);
-    }
-    return accepted.slice(-30);
-  }, [accepted, range, customStart, customEnd]);
+    if (!accepted.length) return [];
+    if (range === 'daily') return accepted.filter((m) => m.dateKey === latestDataDate);
+    if (range === '7d') { const start = new Date(latestDataDate + 'T12:00:00'); start.setDate(start.getDate()-6); const from = start.toISOString().slice(0,10); return accepted.filter((m) => m.dateKey >= from && m.dateKey <= latestDataDate); }
+    if (range === 'custom') return customStart && customEnd ? accepted.filter((m) => m.dateKey >= customStart && m.dateKey <= customEnd) : [];
+    const start = new Date(latestDataDate + 'T12:00:00'); start.setDate(start.getDate()-29); const from = start.toISOString().slice(0,10); return accepted.filter((m) => m.dateKey >= from && m.dateKey <= latestDataDate);
+  }, [accepted, range, customStart, customEnd, latestDataDate]);
 
-  const latest = accepted.length > 0 ? accepted[accepted.length - 1] : null;
-  const previous = accepted.length > 1 ? accepted[accepted.length - 2] : null;
+  const latest = filtered.at(-1) ?? null;
+  const previous = filtered.length > 1 ? filtered[filtered.length - 2] : null;
+  const latestCsv = latest ? csvDays.find((day) => day.dateKey === latest.dateKey) : undefined;
+  const visibleCsvDays = useMemo(() => csvDays.filter((day) => filtered.some((m) => m.dateKey === day.dateKey)), [csvDays, filtered]);
 
   const insights = useMemo(() => generateEvidenceInsights(state.measurements), [state.measurements]);
 
@@ -166,6 +203,23 @@ export function OverviewPage() {
       color: '#0ea5e9',
       series: filtered.map((m) => ({ k: m.dateKey.slice(5), v: m.energyScore ?? 0 })),
     },
+    ...(latestCsv ? [{
+      label: 'Blood Pressure', value: latestCsv.bpSystolic !== null && latestCsv.bpDiastolic !== null ? latestCsv.bpSystolic + '/' + latestCsv.bpDiastolic : '—', unit: 'mmHg',
+      icon: HeartPulse, source: 'Health Connect CSV', time: latestCsv.dateKey, delta: 'Daily average', isDemo: false, color: '#7c3aed',
+      series: visibleCsvDays.filter(d => d.bpSystolic !== null).map(d => ({k:d.dateKey.slice(5),v:d.bpSystolic as number})),
+    },{
+      label: 'Body Temperature', value: latestCsv.temperatureC !== null ? latestCsv.temperatureC.toFixed(1) : '—', unit: '°C',
+      icon: Thermometer, source: 'Health Connect CSV', time: latestCsv.dateKey, delta: 'Latest daily reading', isDemo: false, color: '#ea580c',
+      series: visibleCsvDays.filter(d => d.temperatureC !== null).map(d => ({k:d.dateKey.slice(5),v:d.temperatureC as number})),
+    },{
+      label: 'Respiratory Rate', value: latestCsv.respiratoryRateAvg !== null ? latestCsv.respiratoryRateAvg.toFixed(1) : '—', unit: 'breaths/min',
+      icon: Wind, source: 'Health Connect CSV', time: latestCsv.dateKey, delta: 'Daily average', isDemo: false, color: '#0891b2',
+      series: visibleCsvDays.filter(d => d.respiratoryRateAvg !== null).map(d => ({k:d.dateKey.slice(5),v:d.respiratoryRateAvg as number})),
+    },{
+      label: 'Heart Rate Variability', value: latestCsv.hrvAvg !== null ? latestCsv.hrvAvg.toFixed(1) : '—', unit: 'ms',
+      icon: Activity, source: 'Health Connect CSV', time: latestCsv.dateKey, delta: 'Daily average', isDemo: false, color: '#059669',
+      series: visibleCsvDays.filter(d => d.hrvAvg !== null).map(d => ({k:d.dateKey.slice(5),v:d.hrvAvg as number})),
+    }] : []),
   ];
 
   const chartData = useMemo(
@@ -182,6 +236,7 @@ export function OverviewPage() {
       })),
     [filtered]
   );
+  const supplementalData = visibleCsvDays.map(day => ({ date: day.dateKey.slice(5), systolic: day.bpSystolic, diastolic: day.bpDiastolic, temperature: day.temperatureC, respiration: day.respiratoryRateAvg, hrv: day.hrvAvg, distanceKm: day.distanceMeters === null ? null : Number((day.distanceMeters / 1000).toFixed(2)), calories: day.calories }));
 
   return (
     <div className="max-w-[1360px] mx-auto px-4 sm:px-6 py-6 space-y-6">
