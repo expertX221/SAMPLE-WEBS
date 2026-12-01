@@ -8,6 +8,7 @@ export type AppRoute =
   | 'monitoring'
   | 'lifestyle'
   | 'devices'
+  | 'vitals'
   | 'insights'
   | 'memory'
   | 'lifegraph'
