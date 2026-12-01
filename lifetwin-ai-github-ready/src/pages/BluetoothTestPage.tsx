@@ -23,6 +23,8 @@ import {
   YAxis,
 } from 'recharts';
 import { analyzeHealthMetricFiles, type HealthMetricCard } from '../lib/healthMetricFiles';
+import { useLifeTwin } from '../context/LifeTwinContext';
+import { parseHealthConnectCsvFiles, saveHealthConnectCsvData } from '../lib/healthConnectCsv';
 import {
   analyzeHealthZipFiles,
   createSampleVitalsZipBlob,
@@ -77,6 +79,7 @@ function getBpBadge(sys: number, dia: number): { text: string; tone: string } {
 }
 
 export default function BluetoothTestPage() {
+  const { state, navigate } = useLifeTwin();
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [dragging, setDragging] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
@@ -87,6 +90,7 @@ export default function BluetoothTestPage() {
   const [tempUnit, setTempUnit] = useState<'C' | 'F'>('C');
   const [activeChart, setActiveChart] = useState<VitalCategory>('heartRate');
   const [tableFilter, setTableFilter] = useState<FilterTab>('all');
+  const [csvDashboardStatus, setCsvDashboardStatus] = useState('');
 
   const formatTemp = (celsius: number) =>
     tempUnit === 'C' ? `${celsius.toFixed(1)} °C` : `${((celsius * 9) / 5 + 32).toFixed(1)} °F`;
@@ -102,6 +106,13 @@ export default function BluetoothTestPage() {
     try {
       if (dataFiles.length) {
         const metrics = await analyzeHealthMetricFiles(dataFiles);
+        const dailyCsvRows = await parseHealthConnectCsvFiles(dataFiles);
+        if (dailyCsvRows.length) {
+          saveHealthConnectCsvData(state.user?.id || 'guest', dailyCsvRows, dataFiles.filter(file => /\\.(csv|tsv)$/i.test(file.name)).map(file => file.name));
+          setCsvDashboardStatus(dailyCsvRows.length + ' daily dates from your CSV files are saved for the Overview dashboard on this device.');
+        } else {
+          setCsvDashboardStatus('');
+        }
         setResult(null);
         setDirectFiles(dataFiles.map((file) => file.name));
         setDirectMetrics(metrics);
@@ -404,11 +415,12 @@ export default function BluetoothTestPage() {
         {directFiles.length > 0 && (
           <section aria-label="Imported health metrics" className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="text-xs text-slate-500">Imported locally: {directFiles.join(', ')}</div>
+              <div className="text-xs text-slate-500">Analyzed locally: {directFiles.join(', ')}</div>
               <button type="button" onClick={() => { setDirectFiles([]); setDirectMetrics([]); setError(null); }} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50">
-                <Trash2 className="w-3.5 h-3.5" /> Clear imported data
+                <Trash2 className="w-3.5 h-3.5" /> Clear preview
               </button>
             </div>
+            {csvDashboardStatus && <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-800"><span><CheckCircle2 className="mr-1.5 inline h-4 w-4" />{csvDashboardStatus}</span><button type="button" onClick={() => navigate('overview')} className="rounded-lg bg-[#0B1D39] px-3 py-2 text-xs font-semibold text-white">View Overview dashboard</button></div>}
             {directMetrics.length ? (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 {directMetrics.map((metric) => (
