@@ -36,6 +36,12 @@ import {
 
 type DateRangeFilter = 'daily' | '7d' | '30d' | 'custom';
 
+const shiftDateKey = (dateKey: string, days: number) => {
+  const date = new Date(`${dateKey}T00:00:00.000Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+};
+
 export function OverviewPage() {
   const { state, navigate } = useLifeTwin();
   const userId = state.user?.id || 'guest';
@@ -89,16 +95,21 @@ export function OverviewPage() {
   }, [state.measurements, csvDays, userId]);
 
   const latestDataDate = accepted.at(-1)?.dateKey ?? '';
+  // Keep the current-day upload available in Latest Day and 7 Days. The
+  // historical 30-day view is the completed month ending yesterday.
+  const historical30End = latestDataDate ? shiftDate(latestDataDate, -1) : '';
   const filtered = useMemo(() => {
     if (!accepted.length) return [];
     if (range === 'daily') return accepted.filter((m) => m.dateKey === latestDataDate);
-    if (range === '7d') { const start = new Date(latestDataDate + 'T12:00:00'); start.setDate(start.getDate()-6); const from = start.toISOString().slice(0,10); return accepted.filter((m) => m.dateKey >= from && m.dateKey <= latestDataDate); }
+    if (range === '7d') { const from = shiftDateKey(latestDataDate, -6); return accepted.filter((m) => m.dateKey >= from && m.dateKey <= latestDataDate); }
     if (range === 'custom') return customStart && customEnd ? accepted.filter((m) => m.dateKey >= customStart && m.dateKey <= customEnd) : [];
-    const start = new Date(latestDataDate + 'T12:00:00'); start.setDate(start.getDate()-29); const from = start.toISOString().slice(0,10); return accepted.filter((m) => m.dateKey >= from && m.dateKey <= latestDataDate);
-  }, [accepted, range, customStart, customEnd, latestDataDate]);
+    const from = shiftDateKey(historical30End, -29); return accepted.filter((m) => m.dateKey >= from && m.dateKey <= historical30End);
+  }, [accepted, range, customStart, customEnd, latestDataDate, historical30End]);
 
   const latest = filtered.at(-1) ?? null;
-  const previous = filtered.length > 1 ? filtered[filtered.length - 2] : null;
+  const previous = range === 'daily' && latest
+    ? accepted.filter((measurement) => measurement.dateKey < latest.dateKey).at(-1) ?? null
+    : filtered.length > 1 ? filtered[filtered.length - 2] : null;
   const latestCsv = latest ? csvDays.find((day) => day.dateKey === latest.dateKey) : undefined;
   const visibleCsvDays = useMemo(() => csvDays.filter((day) => filtered.some((m) => m.dateKey === day.dateKey)), [csvDays, filtered]);
 
@@ -307,7 +318,7 @@ export function OverviewPage() {
               onClick={() => {
                 if (key === 'custom' && csvDays.length) {
                   setCustomStart(csvDays[0].dateKey);
-                  setCustomEnd(latestDataDate);
+                  setCustomEnd(historical30End || latestDataDate);
                 }
                 setRange(key);
               }}
@@ -340,11 +351,6 @@ export function OverviewPage() {
               className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white font-mono-tabular"
             />
           </div>
-        )}
-        {csvDays.length > 0 && (
-          <span role="status" className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800">
-            Health Connect CSV · {csvDays.length} dates · {csvDays[0].dateKey} to {latestDataDate}
-          </span>
         )}
       </div>
 
@@ -477,7 +483,7 @@ export function OverviewPage() {
         </div>
       </section>
 
-      {csvDays.length > 0 && <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-900"><span><strong>CSV data connected:</strong> {csvDays.length} dated days are powering this dashboard. Latest imported date: {csvDays[csvDays.length - 1]?.dateKey}.</span><button type="button" onClick={() => navigate('vitals')} className="rounded-lg border border-emerald-300 bg-white px-3 py-2 font-semibold text-[#0B1D39]">Update Health Data Import</button></section>}
+      {csvDays.length > 0 && <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-900"><span><strong>CSV data connected:</strong> Imported health data is powering this dashboard view.</span><button type="button" onClick={() => navigate('vitals')} className="rounded-lg border border-emerald-300 bg-white px-3 py-2 font-semibold text-[#0B1D39]">Update Health Data Import</button></section>}
 
       {supplementalData.length > 0 && <section className="grid grid-cols-1 lg:grid-cols-2 gap-6" aria-label="Additional imported health trends">
         <div className="bg-white rounded-2xl border border-slate-200/90 p-6"><h2 className="font-display font-semibold text-base text-[#0B1D39]">SpO₂</h2><p className="text-xs text-slate-500">Daily oxygen saturation average (%)</p><div className="mt-3 h-56"><ResponsiveContainer width="100%" height="100%"><LineChart data={supplementalData}><CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0"/><XAxis dataKey="date" tick={{fontSize:11}}/><YAxis domain={['auto','auto']} tick={{fontSize:11}}/><Tooltip/><Line type="monotone" dataKey="oxygen" name="SpO₂ (%)" stroke="#0284c7" strokeWidth={2} dot={{r:2}} connectNulls/></LineChart></ResponsiveContainer></div></div>
