@@ -60,18 +60,6 @@ function parseSfloat(data: DataView, offset: number): number | null {
   return Number.isFinite(value) && value >= 0 && value <= 100 ? value : null;
 }
 
-function parseFastrackBpmEstimate(serviceUuid: string, characteristicUuid: string, data: DataView): number | null {
-  // Experimental correlation from the user's sample: 0x40 + 0x10 matched the watch's 80 BPM.
-  // Keep it separate from the standard HR reading until another sample confirms the encoding.
-  if (
-    serviceUuid.toLowerCase() !== '000027f0-0000-1000-8000-00805f9b34fb' ||
-    characteristicUuid.toLowerCase() !== '000027f2-0000-1000-8000-00805f9b34fb' ||
-    data.byteLength < 3 ||
-    data.getUint8(0) !== 0x07
-  ) return null;
-  const estimate = data.getUint8(1) + data.getUint8(2);
-  return estimate >= 30 && estimate <= 220 ? estimate : null;
-}
 
 export default function BluetoothTestPage() {
   const [supported] = useState(() => typeof navigator !== 'undefined' && 'bluetooth' in navigator);
@@ -88,7 +76,6 @@ export default function BluetoothTestPage() {
   const [vendorListening, setVendorListening] = useState<Record<string, boolean>>({});
   const [vendorMessages, setVendorMessages] = useState<Record<string, string>>({});
   const [vendorPackets, setVendorPackets] = useState<VendorPacket[]>([]);
-  const [candidateHeartRate, setCandidateHeartRate] = useState<Reading | null>(null);
   const [server, setServer] = useState<GattServer | null>(null);
 
   function disconnect() {
@@ -101,7 +88,6 @@ export default function BluetoothTestPage() {
     setVendorListening({});
     setVendorMessages({});
     setVendorPackets([]);
-    setCandidateHeartRate(null);
     setStatus('Disconnected');
     setError('');
   }
@@ -122,8 +108,6 @@ export default function BluetoothTestPage() {
       };
       setVendorValues(current => ({...current, [key]: packet.hex}));
       setVendorPackets(current => [packet, ...current].slice(0, 100));
-      const bpmEstimate = parseFastrackBpmEstimate(service.uuid, characteristic.uuid, value);
-      if (bpmEstimate !== null) setCandidateHeartRate({value: bpmEstimate, time: packet.time});
     });
     await characteristic.startNotifications();
     setVendorListening(current => ({...current, [key]: true}));
@@ -302,9 +286,9 @@ export default function BluetoothTestPage() {
 
         <section style={{marginTop: 18}}>
           <h2 style={{fontSize: 20, marginBottom: 12}}>Live readings from this connection</h2>
+          <p style={{color: colors.muted, lineHeight: 1.6, margin: '0 0 12px'}}>This watch sends vendor-specific packets. The earlier 80 BPM estimate came from one sample and was not verified, so it is not shown as a live reading. Raw packets remain below while we identify the heart-rate, SpO₂, and sleep formats.</p>
           <div style={{display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12}}>
-            {metric('Heart rate', heartRate, services.includes('Heart rate') ? 'Service found; waiting for a reading' : connected ? 'Not exposed by this connection' : 'Not checked yet')}
-            {metric('BPM estimate · Experimental', candidateHeartRate, candidateHeartRate ? 'Tentative 27F2 decoding from your 80 BPM sample; compare with the watch.' : 'Waiting for a matching 27F2 packet')}
+            {metric('Heart rate', heartRate, services.includes('Heart rate') ? 'Service found; waiting for a reading' : connected ? 'Not exposed by this connection' : 'Not checked yet')
             {metric('SpO₂', oxygen, services.includes('Pulse oximeter') ? 'Service found; waiting for a reading' : connected ? 'Not exposed by this connection' : 'Not checked yet')}
             <article style={cardStyle}>
               <div style={{fontSize: 12, fontWeight: 800, color: colors.muted, letterSpacing: '.1em', textTransform: 'uppercase'}}>Sleep</div>
