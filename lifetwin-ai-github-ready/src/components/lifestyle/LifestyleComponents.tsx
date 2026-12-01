@@ -186,6 +186,7 @@ export function EntryForm({ form, errors, habits, onPatch, onToggleHabit, onAddH
         <Field label="Exercise minutes" value={form.exerciseMinutes} min={0} error={errors.exerciseMinutes} onChange={(value) => onPatch({ exerciseMinutes: Number(value) })} />
         <Field label="Steps" value={form.steps} min={0} error={errors.steps} onChange={(value) => onPatch({ steps: Number(value) })} />
         <Field label="Active minutes" value={form.activeMinutes} min={0} onChange={(value) => onPatch({ activeMinutes: Number(value) })} />
+        <Field label="Screen time (minutes)" value={form.screenTimeMinutes} min={0} onChange={(value) => onPatch({ screenTimeMinutes: Number(value) })} />
       </div>
     </details>
     <details className={section}><summary className="cursor-pointer text-sm font-semibold text-[#0B1D39]">Wellbeing</summary>
@@ -241,11 +242,11 @@ export function CalendarView({ records, metric, onMetric, selectedDay, onSelectD
   </div>;
 }
 
-export function RecordsPanel({ records, view, onView, onEdit, onDelete, selectedIds, onToggle, onDeleteSelected, onExportCsv, onExportJson, onImportCsv, onClearRange, selectedDay, onSelectDay, calendarMetric, onCalendarMetric, habits }: {
+export function RecordsPanel({ records, view, onView, onEdit, onDelete, selectedIds, onToggle, onDeleteSelected, onExportCsv, onExportJson, onImportCsv, onClearRange, selectedDay, onSelectDay, calendarMetric, onCalendarMetric, habits, tagsByDate = {} }: {
   records: HealthMeasurement[]; view: 'records' | 'calendar'; onView: (view: 'records' | 'calendar') => void; onEdit: (record: HealthMeasurement) => void; onDelete: (record: HealthMeasurement) => void;
   selectedIds: string[]; onToggle: (id: string) => void; onDeleteSelected: () => void; onExportCsv: () => void; onExportJson: () => void; onImportCsv: (file: File) => void;
   onClearRange: (from: string, to: string) => void; selectedDay: string; onSelectDay: (day: string) => void;
-  calendarMetric: 'mood' | 'sleep' | 'habits' | 'logged'; onCalendarMetric: (metric: 'mood' | 'sleep' | 'habits' | 'logged') => void; habits: string[];
+  calendarMetric: 'mood' | 'sleep' | 'habits' | 'logged'; onCalendarMetric: (metric: 'mood' | 'sleep' | 'habits' | 'logged') => void; habits: string[]; tagsByDate?: Record<string, string[]>;
 }) {
   const [range, setRange] = useState<'7' | '30' | 'all'>('30');
   const [habit, setHabit] = useState('');
@@ -258,7 +259,7 @@ export function RecordsPanel({ records, view, onView, onEdit, onDelete, selected
   const cutoff = new Date(today); cutoff.setDate(cutoff.getDate() - (range === '7' ? 6 : 29));
   const cutoffDay = cutoff.toISOString().slice(0, 10);
   const shown = records.filter((record) => {
-    const text = [record.notes, record.exerciseType, record.habits.join(' ')].join(' ').toLowerCase();
+    const text = [record.notes, record.exerciseType, record.habits.join(' '), (tagsByDate[record.dateKey] || []).join(' ')].join(' ').toLowerCase();
     return (range === 'all' || record.dateKey >= cutoffDay) && (!habit || record.habits.includes(habit)) && (!query || text.includes(query.toLowerCase()));
   });
   return <section className={card + ' p-4 sm:p-5'}>
@@ -286,6 +287,7 @@ export function RecordsPanel({ records, view, onView, onEdit, onDelete, selected
           <div className="flex items-start gap-2"><input aria-label={'Select entry ' + record.dateKey} type="checkbox" checked={selectedIds.includes(record.id)} onChange={() => onToggle(record.id)} className="mt-1 accent-[#0B1D39]" /><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="font-semibold text-[#0B1D39]">{new Date(record.dateKey + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}</h3><p className="text-[11px] text-slate-400">{record.isDemo ? 'Demo data' : record.sourceDevice || 'Manual entry'}</p></div><div className="flex gap-1"><button type="button" aria-label="Edit entry" onClick={() => onEdit(record)} className="rounded p-2 text-slate-500 hover:bg-slate-50 hover:text-sky-700"><Edit2 className="h-4 w-4" /></button><button type="button" aria-label="Delete entry" onClick={() => onDelete(record)} className="rounded p-2 text-slate-500 hover:bg-rose-50 hover:text-rose-700"><Trash2 className="h-4 w-4" /></button></div></div>
             <div className="mt-3 flex flex-wrap gap-1.5">{[['Sleep', record.sleepHours === null ? '' : record.sleepHours + 'h'], ['Mood', record.moodScore === null ? '' : record.moodScore + '/10'], ['Energy', record.energyScore === null ? '' : record.energyScore + '/10'], ['Steps', record.steps === null ? '' : record.steps.toLocaleString()], ['Exercise', record.exerciseMinutes === null ? '' : record.exerciseMinutes + ' min'], ['Water', record.waterLiters === null ? '' : record.waterLiters + ' L']].filter((item) => item[1]).map((item) => <span key={item[0]} className="rounded-full bg-slate-50 px-2.5 py-1 text-[11px] text-slate-600">{item[0]} · {item[1]}</span>)}</div>
             {record.habits.length > 0 && <div className="mt-2 flex flex-wrap gap-1">{record.habits.map((item) => <span key={item} className="rounded-full bg-emerald-50 px-2 py-1 text-[10px] text-emerald-800">✓ {item}</span>)}</div>}
+            {tagsByDate[record.dateKey]?.length > 0 && <div className="mt-2 flex flex-wrap gap-1">{tagsByDate[record.dateKey].map((tag) => <span key={tag} className="rounded-full bg-slate-100 px-2 py-1 text-[10px] text-slate-600">#{tag}</span>)}</div>}
             {record.notes && <p className="mt-2 whitespace-pre-wrap text-sm text-slate-600">{record.notes}</p>}
           </div></div>
         </article>)}
@@ -302,12 +304,12 @@ export function TrendChart({ data }: { data: Array<{ date: string; sleepHours: n
   </section>;
 }
 
-export function AnalyticsCards({ exercise, correlation, weekly, streaks, goals, onGoalChange }: {
+export function AnalyticsCards({ exercise, correlation, weekly, streaks, goals, onGoalChange, currentValues = {} }: {
   exercise: Array<{ week: string; minutes: number }>;
   correlation: { restedMood: number | null; shorterMood: number | null; restedDays: number; shorterDays: number };
   weekly: { current: Record<string, number | null>; previous: Record<string, number | null> };
   streaks: Array<{ habit: string; current: number; best: number }>;
-  goals: GoalTargets; onGoalChange: (goals: GoalTargets) => void;
+  goals: GoalTargets; onGoalChange: (goals: GoalTargets) => void; currentValues?: Partial<GoalTargets>;
 }) {
   const labels: Array<[keyof GoalTargets, string, string]> = [['sleepHours','Sleep','h'],['steps','Steps','steps'],['waterLiters','Water','L'],['exerciseMinutes','Exercise','min']];
   return <div className="space-y-4">
