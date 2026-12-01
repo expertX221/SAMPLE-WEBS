@@ -22,6 +22,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import { analyzeHealthMetricFiles, type HealthMetricCard } from '../lib/healthMetricFiles';
 import {
   analyzeHealthZipFiles,
   createSampleVitalsZipBlob,
@@ -81,6 +82,8 @@ export default function BluetoothTestPage() {
   const [analyzing, setAnalyzing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<ZipAnalysisResult | null>(null);
+  const [directMetrics, setDirectMetrics] = useState<HealthMetricCard[]>([]);
+  const [directFiles, setDirectFiles] = useState<string[]>([]);
   const [tempUnit, setTempUnit] = useState<'C' | 'F'>('C');
   const [activeChart, setActiveChart] = useState<VitalCategory>('heartRate');
   const [tableFilter, setTableFilter] = useState<FilterTab>('all');
@@ -88,29 +91,34 @@ export default function BluetoothTestPage() {
   const formatTemp = (celsius: number) =>
     tempUnit === 'C' ? `${celsius.toFixed(1)} °C` : `${((celsius * 9) / 5 + 32).toFixed(1)} °F`;
 
-  async function handleZipFiles(fileList: FileList | File[]) {
-    const files = Array.from(fileList).filter((f) => f.name.toLowerCase().endsWith('.zip'));
-    if (files.length === 0) {
-      setError('Please upload one or more .zip files containing health data.');
-      return;
-    }
-
+  async function handleImportFiles(fileList: FileList | File[]) {
+    const files = Array.from(fileList).filter((file) => /\.(zip|csv|tsv|json|ndjson|jsonl)$/i.test(file.name));
+    if (!files.length) { setError('Select ZIP, CSV, or JSON health data files.'); return; }
+    const archives = files.filter((file) => file.name.toLowerCase().endsWith('.zip'));
+    const dataFiles = files.filter((file) => !file.name.toLowerCase().endsWith('.zip'));
+    if (archives.length && dataFiles.length) { setError('Choose ZIP archives or CSV/JSON files in one import at a time.'); return; }
     setAnalyzing(true);
     setError(null);
     try {
-      const analysis = await analyzeHealthZipFiles(files);
-      setResult(analysis);
-
-      // Automatically focus the chart on the first vital that has data
-      if (analysis.heartRate.count > 0) setActiveChart('heartRate');
-      else if (analysis.oxygenSaturation.count > 0) setActiveChart('oxygenSaturation');
-      else if (analysis.bodyTemperature.count > 0) setActiveChart('bodyTemperature');
-      else if (analysis.bloodPressure.count > 0) setActiveChart('bloodPressure');
+      if (dataFiles.length) {
+        const metrics = await analyzeHealthMetricFiles(dataFiles);
+        setResult(null);
+        setDirectFiles(dataFiles.map((file) => file.name));
+        setDirectMetrics(metrics);
+        if (!metrics.length) setError('No supported metrics with values were found in these files.');
+      } else {
+        const analysis = await analyzeHealthZipFiles(archives);
+        setResult(analysis);
+        setDirectFiles([]);
+        setDirectMetrics([]);
+        if (analysis.heartRate.count > 0) setActiveChart('heartRate');
+        else if (analysis.oxygenSaturation.count > 0) setActiveChart('oxygenSaturation');
+        else if (analysis.bodyTemperature.count > 0) setActiveChart('bodyTemperature');
+        else if (analysis.bloodPressure.count > 0) setActiveChart('bloodPressure');
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to analyze the uploaded ZIP file.');
-    } finally {
-      setAnalyzing(false);
-    }
+      setError(err instanceof Error ? err.message : 'Unable to analyze the selected files.');
+    } finally { setAnalyzing(false); }
   }
 
   async function handleRunSampleZip() {
@@ -122,7 +130,7 @@ export default function BluetoothTestPage() {
         type: 'application/zip',
         lastModified: Date.now(),
       });
-      await handleZipFiles([sampleFile]);
+      await handleImportFiles([sampleFile]);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to generate sample ZIP.');
       setAnalyzing(false);
@@ -281,7 +289,7 @@ export default function BluetoothTestPage() {
             e.preventDefault();
             setDragging(false);
             if (e.dataTransfer.files?.length) {
-              void handleZipFiles(e.dataTransfer.files);
+              void handleImportFiles(e.dataTransfer.files);
             }
           }}
           className={`rounded-2xl border-2 border-dashed transition-all p-6 sm:p-8 bg-white/90 shadow-sm ${
@@ -291,12 +299,12 @@ export default function BluetoothTestPage() {
           <input
             ref={inputRef}
             type="file"
-            accept=".zip,application/zip,application/x-zip-compressed"
+            accept=".zip,.csv,.tsv,.json,.ndjson,.jsonl,application/zip,text/csv,application/json"
             multiple
             className="hidden"
             onChange={(e) => {
               if (e.target.files?.length) {
-                void handleZipFiles(e.target.files);
+                void handleImportFiles(e.target.files);
                 e.target.value = '';
               }
             }}
@@ -309,10 +317,10 @@ export default function BluetoothTestPage() {
               </div>
               <div>
                 <h2 className="font-display text-lg font-bold text-[#0B1D39]">
-                  {analyzing ? 'Extracting & analyzing ZIP archive…' : 'Upload Health Data ZIP File(s)'}
+                  {analyzing ? 'Extracting & analyzing ZIP archive…' : 'Upload Health Data Files'}
                 </h2>
                 <p className="text-sm text-slate-600 mt-1">
-                  Drag and drop your <span className="font-semibold text-[#0B1D39]">.zip</span> file here, or browse from your device.
+                  Drag and drop ZIP, CSV, or JSON files here, or browse from your device.
                   Processed 100% locally in your browser—no data leaves this tab.
                 </p>
                 <div className="flex flex-wrap gap-2 mt-3 text-[11px] font-semibold text-slate-500">
@@ -333,7 +341,7 @@ export default function BluetoothTestPage() {
                 className="inline-flex items-center gap-2 rounded-xl bg-[#087f82] hover:bg-[#06696c] text-white px-4 py-2.5 text-sm font-bold shadow-sm transition-colors cursor-pointer disabled:opacity-60"
               >
                 <FileArchive className="w-4 h-4" />
-                Select ZIP File
+                Select Files
               </button>
               <button
                 type="button"
@@ -393,8 +401,34 @@ export default function BluetoothTestPage() {
           )}
         </section>
 
+        {directFiles.length > 0 && (
+          <section aria-label="Imported health metrics" className="space-y-3">
+            <div className="text-xs text-slate-500">Imported locally: {directFiles.join(', ')}</div>
+            {directMetrics.length ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                {directMetrics.map((metric) => (
+                  <article key={metric.key} className="rounded-2xl border border-[#d8e7e6] bg-white p-5 shadow-sm min-h-[150px] flex flex-col justify-between">
+                    <div>
+                      <div className="text-xs font-extrabold tracking-widest uppercase text-slate-500">{metric.label}</div>
+                      <div className="mt-4 flex items-baseline gap-1.5">
+                        <span className="font-mono-tabular text-3xl font-extrabold text-[#0B1D39]">{metric.latestValue}</span>
+                        {metric.unit && <span className="text-sm font-bold text-slate-500">{metric.unit}</span>}
+                      </div>
+                    </div>
+                    <div className="mt-4 pt-3 border-t border-slate-100 text-xs text-slate-500">
+                      {metric.average !== null ? `Average ${metric.average}${metric.unit ? ' ' + metric.unit : ''} · ` : ''}{metric.count} reading(s) · {formatTime(metric.latestTime)}
+                    </div>
+                  </article>
+                ))}
+              </div>
+            ) : (
+              <p className="rounded-xl border border-dashed border-slate-200 bg-white p-5 text-sm text-slate-500">No supported metrics with values were found.</p>
+            )}
+          </section>
+        )}
+
         {/* Four Vital Cards */}
-        <section aria-label="Allocated Vitals" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <section aria-label="Allocated Vitals" hidden={directFiles.length > 0} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {/* Heart Rate */}
           <article className="rounded-2xl border border-[#d8e7e6] bg-white p-5 shadow-sm flex flex-col justify-between min-h-[188px]">
             <div>
