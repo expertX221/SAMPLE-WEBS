@@ -95,6 +95,7 @@ const PROTECTED_ROUTES: Set<AppRoute> = new Set([
   'monitoring',
   'lifestyle',
   'devices',
+  'vitals',
   'insights',
   'memory',
   'lifegraph',
