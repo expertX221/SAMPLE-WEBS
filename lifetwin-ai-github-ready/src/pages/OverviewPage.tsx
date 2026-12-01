@@ -51,7 +51,7 @@ export function OverviewPage() {
 
   const accepted = useMemo(() => {
     const byDate = new Map<string, HealthMeasurement>();
-    getAcceptedMeasurements(state.measurements).forEach((measurement) => byDate.set(measurement.dateKey, measurement));
+    getAcceptedMeasurements(state.measurements).filter((measurement) => !csvDays.length || !measurement.isDemo).forEach((measurement) => byDate.set(measurement.dateKey, measurement));
     csvDays.forEach((day) => {
       const old = byDate.get(day.dateKey);
       byDate.set(day.dateKey, {
@@ -236,7 +236,7 @@ export function OverviewPage() {
       })),
     [filtered]
   );
-  const supplementalData = visibleCsvDays.map(day => ({ date: day.dateKey.slice(5), systolic: day.bpSystolic, diastolic: day.bpDiastolic, temperature: day.temperatureC, respiration: day.respiratoryRateAvg, hrv: day.hrvAvg, distanceKm: day.distanceMeters === null ? null : Number((day.distanceMeters / 1000).toFixed(2)), calories: day.calories }));
+  const supplementalData = visibleCsvDays.map(day => ({ date: day.dateKey.slice(5), systolic: day.bpSystolic, diastolic: day.bpDiastolic, temperature: day.temperatureC, oxygen: day.spo2Avg, respiration: day.respiratoryRateAvg, hrv: day.hrvAvg, distanceKm: day.distanceMeters === null ? null : Number((day.distanceMeters / 1000).toFixed(2)), calories: day.calories }));
 
   return (
     <div className="max-w-[1360px] mx-auto px-4 sm:px-6 py-6 space-y-6">
@@ -437,6 +437,7 @@ export function OverviewPage() {
       {csvDays.length > 0 && <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-900"><span><strong>CSV data connected:</strong> {csvDays.length} dated days are powering this dashboard. Latest imported date: {csvDays[csvDays.length - 1]?.dateKey}.</span><button type="button" onClick={() => navigate('vitals')} className="rounded-lg border border-emerald-300 bg-white px-3 py-2 font-semibold text-[#0B1D39]">Update Health Data Import</button></section>}
 
       {supplementalData.length > 0 && <section className="grid grid-cols-1 lg:grid-cols-2 gap-6" aria-label="Additional imported health trends">
+        <div className="bg-white rounded-2xl border border-slate-200/90 p-6"><h2 className="font-display font-semibold text-base text-[#0B1D39]">SpO₂</h2><p className="text-xs text-slate-500">Daily oxygen saturation average (%)</p><div className="mt-3 h-56"><ResponsiveContainer width="100%" height="100%"><LineChart data={supplementalData}><CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0"/><XAxis dataKey="date" tick={{fontSize:11}}/><YAxis domain={['auto','auto']} tick={{fontSize:11}}/><Tooltip/><Line type="monotone" dataKey="oxygen" name="SpO₂ (%)" stroke="#0284c7" strokeWidth={2} dot={{r:2}} connectNulls/></LineChart></ResponsiveContainer></div></div>
         <div className="bg-white rounded-2xl border border-slate-200/90 p-6"><h2 className="font-display font-semibold text-base text-[#0B1D39]">Blood Pressure</h2><p className="text-xs text-slate-500">Daily averages from your uploaded CSV</p><div className="mt-3 h-56"><ResponsiveContainer width="100%" height="100%"><LineChart data={supplementalData}><CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0"/><XAxis dataKey="date" tick={{fontSize:11}}/><YAxis domain={['auto','auto']} tick={{fontSize:11}}/><Tooltip/><Line type="monotone" dataKey="systolic" name="Systolic (mmHg)" stroke="#7c3aed" strokeWidth={2} dot={false} connectNulls/><Line type="monotone" dataKey="diastolic" name="Diastolic (mmHg)" stroke="#0284c7" strokeWidth={2} dot={false} connectNulls/></LineChart></ResponsiveContainer></div></div>
         <div className="bg-white rounded-2xl border border-slate-200/90 p-6"><h2 className="font-display font-semibold text-base text-[#0B1D39]">Body Temperature</h2><p className="text-xs text-slate-500">°C · latest value and trend from imported CSV</p><div className="mt-3 h-56"><ResponsiveContainer width="100%" height="100%"><LineChart data={supplementalData}><CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0"/><XAxis dataKey="date" tick={{fontSize:11}}/><YAxis domain={['auto','auto']} tick={{fontSize:11}}/><Tooltip/><Line type="monotone" dataKey="temperature" name="Temperature (°C)" stroke="#ea580c" strokeWidth={2} dot={{r:2}} connectNulls/></LineChart></ResponsiveContainer></div></div>
         <div className="bg-white rounded-2xl border border-slate-200/90 p-6"><h2 className="font-display font-semibold text-base text-[#0B1D39]">Respiratory Rate</h2><p className="text-xs text-slate-500">Breaths per minute · daily average</p><div className="mt-3 h-56"><ResponsiveContainer width="100%" height="100%"><LineChart data={supplementalData}><CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0"/><XAxis dataKey="date" tick={{fontSize:11}}/><YAxis domain={['auto','auto']} tick={{fontSize:11}}/><Tooltip/><Line type="monotone" dataKey="respiration" name="Breaths/min" stroke="#0891b2" strokeWidth={2} dot={{r:2}} connectNulls/></LineChart></ResponsiveContainer></div></div>
