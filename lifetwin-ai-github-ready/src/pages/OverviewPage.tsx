@@ -219,6 +219,22 @@ export function OverviewPage() {
       label: 'Heart Rate Variability', value: latestCsv.hrvAvg !== null ? latestCsv.hrvAvg.toFixed(1) : '—', unit: 'ms',
       icon: Activity, source: 'Health Connect CSV', time: latestCsv.dateKey, delta: 'Daily average', isDemo: false, color: '#059669',
       series: visibleCsvDays.filter(d => d.hrvAvg !== null).map(d => ({k:d.dateKey.slice(5),v:d.hrvAvg as number})),
+    },{
+      label: 'Blood Glucose', value: latestCsv.glucoseMmol !== null ? latestCsv.glucoseMmol.toFixed(1) : '—', unit: 'mmol/L',
+      icon: Activity, source: 'Health Connect CSV', time: latestCsv.dateKey, delta: 'Latest daily reading', isDemo: false, color: '#d97706',
+      series: visibleCsvDays.filter(d => d.glucoseMmol !== null).map(d => ({k:d.dateKey.slice(5),v:d.glucoseMmol as number})),
+    },{
+      label: 'Distance', value: latestCsv.distanceMeters !== null ? (latestCsv.distanceMeters / 1000).toFixed(2) : '—', unit: 'km',
+      icon: Footprints, source: 'Health Connect CSV', time: latestCsv.dateKey, delta: 'Daily distance', isDemo: false, color: '#0d9488',
+      series: visibleCsvDays.filter(d => d.distanceMeters !== null).map(d => ({k:d.dateKey.slice(5),v:Number((d.distanceMeters! / 1000).toFixed(2))})),
+    },{
+      label: 'Active Calories', value: latestCsv.activeCalories !== null ? Math.round(latestCsv.activeCalories).toLocaleString() : '—', unit: 'kcal',
+      icon: Flame, source: 'Health Connect CSV', time: latestCsv.dateKey, delta: 'Daily total', isDemo: false, color: '#ea580c',
+      series: visibleCsvDays.filter(d => d.activeCalories !== null).map(d => ({k:d.dateKey.slice(5),v:d.activeCalories as number})),
+    },{
+      label: 'Floors Climbed', value: latestCsv.floors !== null ? String(latestCsv.floors) : '—', unit: 'floors',
+      icon: Activity, source: 'Health Connect CSV', time: latestCsv.dateKey, delta: 'Daily total', isDemo: false, color: '#7c3aed',
+      series: visibleCsvDays.filter(d => d.floors !== null).map(d => ({k:d.dateKey.slice(5),v:d.floors as number})),
     }].filter((card) => card.value !== '—') : []),
   ];
 
@@ -236,7 +252,7 @@ export function OverviewPage() {
       })),
     [filtered]
   );
-  const supplementalData = visibleCsvDays.map(day => ({ date: day.dateKey.slice(5), systolic: day.bpSystolic, diastolic: day.bpDiastolic, temperature: day.temperatureC, oxygen: day.spo2Avg, respiration: day.respiratoryRateAvg, hrv: day.hrvAvg, distanceKm: day.distanceMeters === null ? null : Number((day.distanceMeters / 1000).toFixed(2)), calories: day.calories }));
+  const supplementalData = visibleCsvDays.map(day => ({ date: day.dateKey.slice(5), systolic: day.bpSystolic, diastolic: day.bpDiastolic, temperature: day.temperatureC, oxygen: day.spo2Avg, respiration: day.respiratoryRateAvg, hrv: day.hrvAvg, distanceKm: day.distanceMeters === null ? null : Number((day.distanceMeters / 1000).toFixed(2)), calories: day.calories, activeCalories: day.activeCalories, glucose: day.glucoseMmol, floors: day.floors }));
 
   return (
     <div className="max-w-[1360px] mx-auto px-4 sm:px-6 py-6 space-y-6">
@@ -441,6 +457,8 @@ export function OverviewPage() {
         <div className="bg-white rounded-2xl border border-slate-200/90 p-6"><h2 className="font-display font-semibold text-base text-[#0B1D39]">Blood Pressure</h2><p className="text-xs text-slate-500">Daily averages from your uploaded CSV</p><div className="mt-3 h-56"><ResponsiveContainer width="100%" height="100%"><LineChart data={supplementalData}><CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0"/><XAxis dataKey="date" tick={{fontSize:11}}/><YAxis domain={['auto','auto']} tick={{fontSize:11}}/><Tooltip/><Line type="monotone" dataKey="systolic" name="Systolic (mmHg)" stroke="#7c3aed" strokeWidth={2} dot={false} connectNulls/><Line type="monotone" dataKey="diastolic" name="Diastolic (mmHg)" stroke="#0284c7" strokeWidth={2} dot={false} connectNulls/></LineChart></ResponsiveContainer></div></div>
         <div className="bg-white rounded-2xl border border-slate-200/90 p-6"><h2 className="font-display font-semibold text-base text-[#0B1D39]">Body Temperature</h2><p className="text-xs text-slate-500">°C · latest value and trend from imported CSV</p><div className="mt-3 h-56"><ResponsiveContainer width="100%" height="100%"><LineChart data={supplementalData}><CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0"/><XAxis dataKey="date" tick={{fontSize:11}}/><YAxis domain={['auto','auto']} tick={{fontSize:11}}/><Tooltip/><Line type="monotone" dataKey="temperature" name="Temperature (°C)" stroke="#ea580c" strokeWidth={2} dot={{r:2}} connectNulls/></LineChart></ResponsiveContainer></div></div>
         <div className="bg-white rounded-2xl border border-slate-200/90 p-6"><h2 className="font-display font-semibold text-base text-[#0B1D39]">Respiratory Rate</h2><p className="text-xs text-slate-500">Breaths per minute · daily average</p><div className="mt-3 h-56"><ResponsiveContainer width="100%" height="100%"><LineChart data={supplementalData}><CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0"/><XAxis dataKey="date" tick={{fontSize:11}}/><YAxis domain={['auto','auto']} tick={{fontSize:11}}/><Tooltip/><Line type="monotone" dataKey="respiration" name="Breaths/min" stroke="#0891b2" strokeWidth={2} dot={{r:2}} connectNulls/></LineChart></ResponsiveContainer></div></div>
+        <div className="bg-white rounded-2xl border border-slate-200/90 p-6"><h2 className="font-display font-semibold text-base text-[#0B1D39]">Daily Distance</h2><p className="text-xs text-slate-500">Kilometres from activity CSV</p><div className="mt-3 h-56"><ResponsiveContainer width="100%" height="100%"><BarChart data={supplementalData}><CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0"/><XAxis dataKey="date" tick={{fontSize:11}}/><YAxis tick={{fontSize:11}}/><Tooltip/><Bar dataKey="distanceKm" name="Distance (km)" fill="#0d9488" radius={[4,4,0,0]}/></BarChart></ResponsiveContainer></div></div>
+        <div className="bg-white rounded-2xl border border-slate-200/90 p-6"><h2 className="font-display font-semibold text-base text-[#0B1D39]">Blood Glucose</h2><p className="text-xs text-slate-500">mmol/L from uploaded vitals CSV</p><div className="mt-3 h-56"><ResponsiveContainer width="100%" height="100%"><LineChart data={supplementalData}><CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0"/><XAxis dataKey="date" tick={{fontSize:11}}/><YAxis domain={['auto','auto']} tick={{fontSize:11}}/><Tooltip/><Line type="monotone" dataKey="glucose" name="Glucose (mmol/L)" stroke="#d97706" strokeWidth={2} dot={{r:2}} connectNulls/></LineChart></ResponsiveContainer></div></div>
         <div className="bg-white rounded-2xl border border-slate-200/90 p-6"><h2 className="font-display font-semibold text-base text-[#0B1D39]">Daily Calories</h2><p className="text-xs text-slate-500">Total calories reported by Health Connect</p><div className="mt-3 h-56"><ResponsiveContainer width="100%" height="100%"><BarChart data={supplementalData}><CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0"/><XAxis dataKey="date" tick={{fontSize:11}}/><YAxis tick={{fontSize:11}}/><Tooltip/><Bar dataKey="calories" name="Calories (kcal)" fill="#059669" radius={[4,4,0,0]}/></BarChart></ResponsiveContainer></div></div>
       </section>}
 
