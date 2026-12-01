@@ -462,7 +462,7 @@ export function OverviewPage() {
         <div className="bg-white rounded-2xl border border-slate-200/90 p-6"><h2 className="font-display font-semibold text-base text-[#0B1D39]">Daily Calories</h2><p className="text-xs text-slate-500">Total calories reported by Health Connect</p><div className="mt-3 h-56"><ResponsiveContainer width="100%" height="100%"><BarChart data={supplementalData}><CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0"/><XAxis dataKey="date" tick={{fontSize:11}}/><YAxis tick={{fontSize:11}}/><Tooltip/><Bar dataKey="calories" name="Calories (kcal)" fill="#059669" radius={[4,4,0,0]}/></BarChart></ResponsiveContainer></div></div>
       </section>}
 
-      {marker}
+      {/* Daily Wellness Summary & Top Evidence Insights */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200/90 p-6 space-y-3">
           <h2 className="font-display font-semibold text-lg text-[#0B1D39]">Daily Wellness Summary</h2>
